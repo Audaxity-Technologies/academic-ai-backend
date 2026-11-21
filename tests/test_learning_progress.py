@@ -26,7 +26,8 @@ def test_daily_activity_uses_requested_timezone_and_excludes_unanswered_from_acc
     assert (summary["reviews"], summary["successful_recalls"]) == (2, 1)
     assert summary["days"][0]["answered"] == 0
     assert summary["days"][1]["completed_planned_minutes"] == 30
-    assert topics[topic] == {"correct": 1, "incorrect": 1, "unanswered": 1}
+    assert topics[topic] == {"correct": 1, "incorrect": 1, "unanswered": 1,
+                             "open_responses": 0}
 
 
 def test_empty_window_has_real_zero_counts():

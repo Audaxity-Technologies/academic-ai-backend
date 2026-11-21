@@ -45,3 +45,6 @@ outputs/*
 # AI pipeline debug artifacts
 debug_outputs/*
 !debug_outputs/.gitkeep
+# Evaluation run artefacts (reports are regenerated from run.json)
+evaluation_runs/*
+!evaluation_runs/.gitkeep

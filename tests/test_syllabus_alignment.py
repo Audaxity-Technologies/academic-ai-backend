@@ -72,16 +72,57 @@ def test_invalid_response_and_unknown_candidate(monkeypatch):
     client = Mock()
     monkeypatch.setattr(alignment, "llm_client", client)
     client.generate_content.return_value = {"verifications": [{"topic_id": "fake"}]}
-    with pytest.raises(ValidationError):
+    with pytest.raises(alignment.UnusableVerification, match="no usable answer"):
         engine.align("A transcript.", topic_scope(uuid4(), uuid4()))
+    with pytest.raises(ValidationError):
+        engine.checked_verdicts("A transcript.", [candidate])
     client.generate_content.return_value = {"verifications": [
         {"topic_id": str(uuid4()), "status": "mentioned", "confidence": 1, "excerpts": ["A transcript."]}
     ]}
-    with pytest.raises(ValueError, match="candidate UUID"):
-        engine.align("A transcript.", topic_scope(uuid4(), uuid4()))
+    with pytest.raises(alignment.UnusableVerification, match="candidate UUID"):
+        engine.checked_verdicts("A transcript.", [candidate])
     engine.retrieve.side_effect = RuntimeError("retrieval failed")
     with pytest.raises(RuntimeError, match="retrieval failed"):
         engine.align("A transcript.", topic_scope(uuid4(), uuid4()))
+
+
+def test_one_unusable_chunk_does_not_discard_the_lecture(monkeypatch):
+    candidate = topic()
+    db = Mock()
+    db.scalars.return_value = [candidate]
+    engine = SyllabusAlignmentEngine(db)
+    engine.retrieve = Mock(return_value=[candidate])
+    monkeypatch.setattr(alignment, "embed_query", lambda _: [0.1] * 384)
+    monkeypatch.setattr(alignment, "transcript_chunks", lambda *_: iter([
+        (0, "Unverifiable section."), (22, "Transactions are atomic."),
+    ]))
+    engine.verify = Mock(side_effect=[
+        [Verification(topic_id=uuid4(), status="covered", confidence=1, excerpts=["Invented"])],
+        [Verification(topic_id=candidate.id, status="covered", confidence=.8,
+                      excerpts=["Transactions are atomic."])],
+    ])
+    rows = engine.align("Unverifiable section.Transactions are atomic.",
+                        topic_scope(uuid4(), uuid4()))
+    assert rows[0]["status"] == "covered"
+    assert rows[0]["evidence"][0]["text"] == "Transactions are atomic."
+    assert (engine.unverified_chunks, engine.verified_chunks) == (1, 1)
+    assert "1 transcript section could not be verified" in engine.warning
+
+
+def test_chunks_overlap_and_always_advance():
+    transcript = " ".join(f"Sentence {index} about transactions." for index in range(40))
+    windows = list(alignment.transcript_chunks(transcript, 120, 40))
+    assert len(windows) > 1
+    assert "".join(chunk for _, chunk in windows) != transcript  # overlapping windows repeat text
+    assert [offset for offset, _ in windows] == sorted({offset for offset, _ in windows})
+    for (offset, chunk), (following, _) in zip(windows, windows[1:], strict=False):
+        assert transcript[offset:offset + len(chunk)] == chunk
+        assert offset < following <= offset + len(chunk)
+    last_offset, last_chunk = windows[-1]
+    assert last_offset + len(last_chunk) == len(transcript)
+    assert list(alignment.transcript_chunks(transcript, 120, 10_000)) == list(
+        alignment.transcript_chunks(transcript, 120, 60)
+    )
 
 
 def test_no_topics_and_no_candidates(monkeypatch):

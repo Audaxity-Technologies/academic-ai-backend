@@ -70,6 +70,33 @@ class Course(Base):
         index=True,
     )
 
+    # Which grade, batch or semester this course belongs to. Optional: a course without
+    # one is as valid as it was before academic contexts existed.
+    academic_context_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("academic_contexts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    # The institutional bridge. Both optional, because a standalone course that belongs
+    # to no institution is still a valid course and every existing one is exactly that.
+    # These two columns are the whole connection between the institutional hierarchy and
+    # the academic engine: no parallel course, lecture, syllabus or mastery model exists.
+    institution_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("institutions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Which grade, batch, section or semester group this course is delivered to.
+    academic_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("academic_groups.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -91,6 +118,10 @@ class Course(Base):
 
     teacher = relationship(
         "User",
+        back_populates="courses",
+    )
+    academic_context = relationship(
+        "AcademicContext",
         back_populates="courses",
     )
     students = relationship(

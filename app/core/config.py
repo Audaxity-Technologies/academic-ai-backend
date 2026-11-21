@@ -23,6 +23,25 @@ class Settings(BaseSettings):
 
     SYLLABUS_TOP_K: int = Field(default=10, ge=1, le=40)
     SYLLABUS_CHUNK_SIZE: int = Field(default=1800, ge=200, le=6000)
+    # Carried between transcript windows so teaching that straddles a boundary is still verified.
+    SYLLABUS_CHUNK_OVERLAP: int = Field(default=200, ge=0, le=3000)
+
+    # Student mastery. Every threshold is configurable so an institution can decide
+    # what counts as evidence; the defaults are deliberately cautious.
+    MASTERY_RECENCY_HALF_LIFE_DAYS: float = Field(default=30.0, ge=1.0, le=730.0)
+    # Old evidence fades but never stops counting.
+    MASTERY_RECENCY_FLOOR: float = Field(default=0.25, ge=0.0, le=1.0)
+    # Distinct questions needed before confidence reaches 1.0.
+    MASTERY_CONFIDENCE_QUESTIONS: int = Field(default=5, ge=1, le=50)
+    # Below this many distinct questions nothing is claimed beyond "insufficient".
+    MASTERY_MIN_DISTINCT_QUESTIONS: int = Field(default=2, ge=1, le=20)
+    MASTERY_LEARNING_BELOW: float = Field(default=0.50, ge=0.0, le=1.0)
+    MASTERY_DEVELOPING_BELOW: float = Field(default=0.70, ge=0.0, le=1.0)
+    MASTERY_STRONG_AT: float = Field(default=0.85, ge=0.0, le=1.0)
+    # A high score on thin evidence reports as proficient, never as strong.
+    MASTERY_STRONG_CONFIDENCE: float = Field(default=0.6, ge=0.0, le=1.0)
+    # Retention below this asks for a review.
+    MASTERY_REVIEW_RETENTION: float = Field(default=0.7, ge=0.0, le=1.0)
 
     OPENALEX_API_KEY: SecretStr | None = None
     CROSSREF_MAILTO: str | None = None

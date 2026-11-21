@@ -1,6 +1,10 @@
 import os
 import json
+import random
+import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Literal
 from dotenv import load_dotenv
 from google import genai
@@ -11,6 +15,99 @@ from ollama import Client as OllamaClient
 load_dotenv()
 
 Provider = Literal["groq", "gemini", "ollama"]
+
+# Per-attempt call records, collected only while `record_calls()` is active. Production
+# requests leave this empty, so observing provider behaviour costs nothing by default.
+_recorder: ContextVar[list | None] = ContextVar("llm_call_recorder", default=None)
+
+
+@contextmanager
+def record_calls():
+    """Collect one record per provider attempt made inside this block."""
+    calls: list[dict] = []
+    token = _recorder.set(calls)
+    try:
+        yield calls
+    finally:
+        _recorder.reset(token)
+
+
+def _record(**event):
+    calls = _recorder.get()
+    if calls is not None:
+        calls.append(event)
+
+
+# Context an evaluation sets so every call record can be traced back to its example.
+_context: ContextVar[dict] = ContextVar("llm_call_context", default={})
+
+
+@contextmanager
+def call_context(**values):
+    """Tag every call made inside this block, e.g. with a run id and example id."""
+    token = _context.set({**_context.get(), **values})
+    try:
+        yield
+    finally:
+        _context.reset(token)
+
+
+RATE_LIMIT_PATTERN = re.compile(r"rate limit|429|too many requests", re.I)
+TIMEOUT_PATTERN = re.compile(r"deadline|timeout|timed out|504|read operation", re.I)
+# Groq states the limit it hit and how long to wait; both are worth obeying exactly.
+LIMIT_KIND_PATTERN = re.compile(r"on (tokens per minute|requests per minute|tokens|requests)"
+                                r"(?:\s*\((TPM|RPM|TPD|RPD)\))?", re.I)
+RETRY_AFTER_PATTERN = re.compile(r"try again in ([0-9]*\.?[0-9]+)\s*(ms|s|m)\b", re.I)
+
+
+def classify_error(error: Exception) -> dict:
+    """Name the failure so a timeout is never confused with a malformed answer."""
+    text = str(error)
+    status = getattr(error, "status_code", None) or getattr(
+        getattr(error, "response", None), "status_code", None)
+    if status is None:
+        found = re.search(r"\b(4\d\d|5\d\d)\b", text)
+        status = int(found[1]) if found else None
+    rate_limited = bool(RATE_LIMIT_PATTERN.search(text)) or status == 429
+    kind = None
+    if rate_limited and (match := LIMIT_KIND_PATTERN.search(text)):
+        label = (match[2] or match[1]).lower()
+        kind = {"tokens per minute": "TPM", "requests per minute": "RPM",
+                "tokens": "TPM", "requests": "RPM"}.get(label, label.upper())
+    retry_after = None
+    if match := RETRY_AFTER_PATTERN.search(text):
+        value = float(match[1])
+        retry_after = value / 1000 if match[2].lower() == "ms" else (
+            value * 60 if match[2].lower() == "m" else value)
+    return {
+        "error_type": type(error).__name__,
+        "http_status": status,
+        "rate_limited": rate_limited,
+        "limit_kind": kind,
+        "timed_out": bool(TIMEOUT_PATTERN.search(text)) or status in (408, 504),
+        "retry_after_seconds": retry_after,
+        "error": f"{type(error).__name__}: {text[:300]}",
+    }
+
+
+def usage_from(usage, fields) -> dict | None:
+    """Read token counts the provider actually returned. Never estimate them."""
+    if usage is None:
+        return None
+    prompt, completion, total = (getattr(usage, name, None) for name in fields)
+    if prompt is None and completion is None and total is None:
+        return None
+    return {"prompt_tokens": prompt, "completion_tokens": completion,
+            "total_tokens": total if total is not None else
+            (prompt or 0) + (completion or 0)}
+
+
+def backoff_delay(attempt: int, base: float, retry_after: float | None, cap: float = 60.0) -> float:
+    """Bounded exponential backoff with jitter, honouring a provider's own retry-after."""
+    if retry_after is not None:
+        # Obey the provider, plus a little jitter so parallel clients do not resynchronise.
+        return min(cap, retry_after + random.uniform(0, 0.5))
+    return min(cap, base * (2 ** attempt)) * random.uniform(0.5, 1.0)
 
 
 class LLMClient:
@@ -42,12 +139,18 @@ class LLMClient:
         base_delay: float = 2.0,
         request_timeout: float | None = None,
         groq_completion_limit: int | None = None,
+        provider: Provider | None = None,
     ) -> dict:
         """
         Generate content using primary provider with fallback to secondary.
         Implements exponential backoff for retries.
+
+        `provider` pins the request to one provider with no fallback. It exists for
+        evaluation and diagnostics, where a provider's own failure is the measurement;
+        leaving it unset keeps the configured primary and fallback chain.
         """
-        providers = [self.primary_provider] + self.fallback_providers
+        providers = [provider] if provider else [self.primary_provider] + self.fallback_providers
+        started_at = time.time()
         print(f"[LLMClient] Starting generation with providers: {providers}")
         
         for provider in providers:
@@ -59,25 +162,40 @@ class LLMClient:
             print(f"[LLMClient] Trying provider: {provider}, model: {model_name}")
             
             for attempt in range(max_retries):
+                started = time.monotonic()
+                self._last_usage = None
                 try:
                     print(f"[LLMClient] Attempt {attempt + 1}/{max_retries} for {provider}")
-                    
+
                     if provider == "groq":
                         response = self._call_groq(prompt, model_name, request_timeout, groq_completion_limit)
                     elif provider == "ollama":
                         response = self._call_ollama(prompt, model_name, request_timeout)
                     else:
                         response = self._call_gemini(prompt, model_name, response_mime_type, request_timeout)
-                    
+
                     print(f"[LLMClient] Success with {provider}!")
+                    _record(**_context.get(), provider=provider, model=model_name,
+                            attempt=attempt + 1, ok=True, started_at=started_at,
+                            latency_ms=round((time.monotonic() - started) * 1000, 1),
+                            timeout_seconds=request_timeout, usage=self._last_usage,
+                            http_status=None, rate_limited=False, limit_kind=None,
+                            retry_after_seconds=None, error=None)
                     return response
-                    
+
                 except Exception as e:
-                    print(f"[LLMClient] {provider} attempt {attempt + 1} failed: {type(e).__name__}: {str(e)[:200]}")
-                    
+                    detail = classify_error(e)
+                    _record(**_context.get(), provider=provider, model=model_name,
+                            attempt=attempt + 1, ok=False, started_at=started_at,
+                            latency_ms=round((time.monotonic() - started) * 1000, 1),
+                            timeout_seconds=request_timeout, usage=self._last_usage, **detail)
+                    print(f"[LLMClient] {provider} attempt {attempt + 1} failed: {detail['error'][:200]}")
+
                     if attempt < max_retries - 1:
-                        delay = base_delay * (2 ** attempt)  # Exponential backoff
-                        print(f"[LLMClient] Retrying in {delay} seconds...")
+                        # Bounded backoff with jitter, obeying the provider's retry-after.
+                        delay = backoff_delay(attempt, base_delay, detail["retry_after_seconds"])
+                        print(f"[LLMClient] Retrying in {delay:.1f} seconds"
+                              + (f" ({detail['limit_kind']} limit)" if detail["limit_kind"] else ""))
                         time.sleep(delay)
                     else:
                         print(f"[LLMClient] {provider} failed after {max_retries} attempts, trying next provider...")
@@ -112,6 +230,8 @@ class LLMClient:
             **completion_options,
         )
         
+        self._last_usage = usage_from(getattr(response, "usage", None), (
+            "prompt_tokens", "completion_tokens", "total_tokens"))
         content = response.choices[0].message.content
         return json.loads(content)
 
@@ -135,6 +255,8 @@ class LLMClient:
             ),
         )
         
+        self._last_usage = usage_from(getattr(response, "usage_metadata", None), (
+            "prompt_token_count", "candidates_token_count", "total_token_count"))
         return json.loads(response.text)
 
     def _call_ollama(self, prompt: str, model: str, timeout: float | None = None) -> dict:
@@ -164,6 +286,17 @@ class LazyLLMClient:
         if self._client is None:
             self._client = LLMClient(primary_provider="gemini", fallback_providers=["groq", "ollama"])
         return self._client.generate_content(*args, **kwargs)
+
+    def configured_providers(self) -> list[str]:
+        """The provider chain in use, for recording evaluation run configuration."""
+        if self._client is None:
+            self._client = LLMClient(primary_provider="gemini", fallback_providers=["groq", "ollama"])
+        return [self._client.primary_provider, *self._client.fallback_providers]
+
+    def model_for(self, provider: str) -> str | None:
+        if self._client is None:
+            self._client = LLMClient(primary_provider="gemini", fallback_providers=["groq", "ollama"])
+        return self._client.models.get(provider)
 
 
 llm_client = LazyLLMClient()

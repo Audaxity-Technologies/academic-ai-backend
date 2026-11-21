@@ -34,7 +34,18 @@ The existing alignment implementation had a cosine-distance SQL query, but it di
 | `app/components/workspace/course-workspace.tsx`, `teacher-tools.tsx` | Add the syllabus workspace and show alignment progress after lecture submission |
 | `app/components/workspace/syllabus.tsx`, `syllabus.css` | Upload and review, unit coverage, remaining topics, and lecture evidence |
 
-The previous draft’s standalone subtopic table is retained in the migration. Confirmed nested topics use parent UUIDs on the existing topic table.
+The previous draft’s standalone subtopic table is retained in the migration. Confirmed nested topics use parent UUIDs on the existing topic table, so `SyllabusSubtopic` and its table stay unused.
+
+### Follow-up pass
+
+| File | Change |
+| --- | --- |
+| `app/ai/llm/syllabus_mapper.py`, `syllabus_mapper_schema.py`, `app/ai/pipeline/syllabus_mapping.py`, `tests/test_syllabus_mapping.py` | Deleted. The notes-based mapper was unreachable from the API and contradicted the transcript-evidence rules, leaving the alignment engine as the one authoritative implementation |
+| `app/ai/syllabus/alignment.py` | Overlapping transcript windows, `UnusableVerification`, per-chunk tolerance of malformed verifier answers, and a retryable warning |
+| `app/core/config.py` | `SYLLABUS_CHUNK_OVERLAP` |
+| `app/services/syllabus_alignment_service.py` | Report partial verification on the lecture and queue course-wide realignment |
+| `app/services/syllabus_coverage_service.py`, `app/schemas/syllabus_coverage.py`, `app/api/v1/syllabus/coverage.py` | `needs_review` on topic progress, weak evidence in the remaining list, and the realignment route |
+| `app/lib/api/syllabus.ts`, `app/components/workspace/syllabus.tsx` (frontend) | Realign control for teachers and the weak-evidence badge |
 
 The existing Windsurf draft already changed the course relationship and audio pipeline output. The implementation reuses those working-tree changes, along with the draft syllabus models and router package.
 
@@ -119,13 +130,15 @@ The existing `BAAI/bge-small-en-v1.5` model produces normalized 384-dimensional 
 
 ## 6. Alignment engine
 
-Audio and pasted-transcript routes commit the transcript and notes before queueing work in FastAPI. The alignment job chunks the saved transcript at sentence or word boundaries where possible. It sends only retrieved candidates and the current chunk to the verifier. Pydantic validates UUIDs, allowed statuses, and confidence. Each excerpt must match the original text. Start and end times come from corresponding Whisper segments and are null when unavailable or ambiguous.
+Audio and pasted-transcript routes commit the transcript and notes before queueing work in FastAPI. The alignment job chunks the saved transcript at sentence or word boundaries where possible, carrying `SYLLABUS_CHUNK_OVERLAP` characters into the next window so teaching that straddles a boundary is still verified. Overlapping excerpts deduplicate by transcript offset. It sends only retrieved candidates and the current chunk to the verifier. Pydantic validates UUIDs, allowed statuses, and confidence. Each excerpt must match the original text. Start and end times come from corresponding Whisper segments and are null when unavailable or ambiguous.
 
-Aggregation ranks covered, partially covered, mentioned, and not covered in that order. Confidence breaks ties within the strongest status. Evidence is deduplicated by transcript offset and excerpt. Unsupported positive verdicts are flagged for review, and every applicable topic receives a row. A failure rolls back alignment writes within a savepoint and records a retryable error. A lecture row lock serializes concurrent alignment attempts. Upserts preserve topic IDs and older version mappings.
+Aggregation ranks covered, partially covered, mentioned, and not covered in that order. Confidence breaks ties within the strongest status. Evidence is deduplicated by transcript offset and excerpt. Unsupported positive verdicts are flagged for review, and every applicable topic receives a row.
+
+A verifier answer that fails validation, names a UUID that was not a candidate, or repeats one is discarded for that window alone. The run continues, logs the discarded answer, and reports `"N transcript sections could not be verified. Retry alignment for complete coverage."` as the lecture's alignment message while the status stays `completed`. A transcript whose every window is unusable fails the run instead. A failure rolls back alignment writes within a savepoint and records a retryable error. A lecture row lock serializes concurrent alignment attempts. Upserts preserve topic IDs and older version mappings.
 
 ## 7. Coverage logic
 
-Weighted coverage is `100 × (covered + 0.5 × partially_covered) / total_topics`. Mentions and uncovered topics earn zero. Every topic and nested subtopic is included once in its version's denominator. A course topic takes its strongest supported status across visible lectures. A lecture that did not map a topic contributes zero for it. Topic history includes evidence and review flags. Legacy mappings that lack verified transcript excerpts remain stored and require re-alignment to earn credit.
+Weighted coverage is `100 × (covered + 0.5 × partially_covered) / total_topics`. A topic carries `needs_review` when any lecture produced a verdict whose evidence could not be verified. The remaining list orders never taught, partly taught, merely mentioned, then those flagged topics, so a topic credited on weak evidence is still offered for revision. Mentions and uncovered topics earn zero. Every topic and nested subtopic is included once in its version's denominator. A course topic takes its strongest supported status across visible lectures. A lecture that did not map a topic contributes zero for it. Topic history includes evidence and review flags. Legacy mappings that lack verified transcript excerpts remain stored and require re-alignment to earn credit.
 
 ## 8. API endpoints
 
@@ -148,6 +161,9 @@ All paths below are under `/api/v1`. Supply the existing Bearer access token.
 | `GET /lectures/{lecture_id}/syllabus-mapping` | Get mappings, evidence, alignment state, and available versions |
 | `GET /lectures/{lecture_id}/syllabus-summary` | Get lecture totals and alignment state |
 | `POST /lectures/{lecture_id}/syllabus-mapping/retry` | Queue alignment against the current syllabus and return 202 |
+| `POST /courses/{course_id}/syllabus/realign` | Queue alignment of every transcribed lecture in the course against the active version and return 202 with the queued count |
+
+Confirming a new version does not rewrite older lectures. Their mappings stay on the version they were verified against, so course progress for a freshly confirmed version reads as uncovered until each lecture is aligned again. `POST /courses/{course_id}/syllabus/realign` queues that work for the whole course in one request, sequentially, and returns 409 when no version is active.
 
 Course reports accept `?version_id=<uuid>` for a confirmed version or `?legacy=true` for manual topics. Lecture reads also accept these parameters and default to the latest mapped version if the active version has no mappings for that lecture. Version lists, remaining topics, and lecture mappings accept optional offset and limit parameters. Only course owners can change documents or run alignment. Enrolled students can read confirmed versions, and lecture evidence follows existing approved-note permissions.
 
@@ -188,6 +204,8 @@ After approval, apply to an appropriate configured database with `python -m alem
 
 The verified run with real Docling and Tesseract enabled reported **41 passed and two skipped**. The skipped tests are the opt-in PostgreSQL workflows. The frontend type check and production build passed. Alembic generated both SQL directions offline.
 
+The follow-up pass run on 11 November 2026 reported **70 passed and five skipped** (`python -m pytest -q`) without Tesseract, Docling integration, or PostgreSQL configured. The skips are those three opt-in suites. The frontend type check passed. The parser CLI was run against `sample_syllabus.pdf` with `--native-pdf` and the configured Gemini model, producing eight units, 88 topics, and 12 subtopics over two pages.
+
 ```powershell
 python -m pytest -q
 $env:TESSDATA_PREFIX = "C:\path\to\tessdata"
@@ -227,6 +245,7 @@ Syllabus calls make one attempt per configured provider with a 60-second request
 | `DATABASE_URL` | Existing PostgreSQL connection configuration, required for the API and Alembic |
 | `SYLLABUS_TOP_K` | 10, bounded from 1 to 40 |
 | `SYLLABUS_CHUNK_SIZE` | 1,800 transcript characters, bounded from 200 to 6,000 |
+| `SYLLABUS_CHUNK_OVERLAP` | 200 characters carried between transcript windows, bounded from 0 to 3,000 and clamped to half the chunk size |
 | `TESSDATA_PREFIX` | Optional path to a folder containing `eng.traineddata` |
 
 For OCR, obtain the official Tesseract language file and point PyMuPDF's integrated Tesseract to its folder. The OCR path uses English language data. [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast), [PyMuPDF OCR setup](https://pymupdf.readthedocs.io/en/latest/recipes-ocr.html).
@@ -251,7 +270,8 @@ npm run dev
 
 - PDF limits are 50 MiB, 250 pages, and 100,000 extracted characters per course document. The system asks for a smaller course-specific document when those limits are exceeded. Reviewed topic trees are limited to 2,000 nodes below units.
 - Dense tables, mixed layouts, and low-quality scans still need review. DOCX layout has no reliable physical pagination. The parser records missing text and flags missing or suspicious hierarchy.
-- Alignment runs in the API process after response completion. A process restart can leave a lecture pending. A teacher can requeue it. Confirming a new version does not silently realign old lectures.
+- Alignment runs in the API process after response completion. A process restart can leave a lecture pending. A teacher can requeue one lecture or the whole course. Confirming a new version does not silently realign old lectures, so course progress for a new version needs the realignment request.
+- Course realignment runs the queued lectures one at a time in the API process. A large course spends one verifier call per transcript window per lecture, and a restart leaves the unfinished lectures pending for another retry.
 - Keep uploaded syllabus files on storage shared by API instances if the deployment has more than one instance.
 - The local database is now at the migration head. Both PostgreSQL integration workflows passed using rollback transactions and mocked AI calls. Browser testing against a real course remains a separate check.
 

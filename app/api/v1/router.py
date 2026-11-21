@@ -1,12 +1,8 @@
 from fastapi import APIRouter
 
 from app.api.v1.health.router import router as health_router
-from app.api.v1.institutions.router import router as institution_router
 from app.api.v1.users.router import router as users_router
 from app.api.v1.courses.router import router as courses_router
-from app.api.v1.departments.router import router as departments_router
-from app.api.v1.faculty.router import router as faculty_router
-from app.api.v1.students.router import router as students_router
 from app.api.v1.lectures.router import router as lectures_router
 from app.api.v1.notes.router import router as notes_router
 from app.api.v1.auth.router import router as auth_router
@@ -29,19 +25,35 @@ from app.api.v1.study_planner import router as study_planner_router
 
 from app.api.v1.resources import router as resources_router
 
+from app.api.v1.student_progress import router as student_progress_router
+
+from app.api.v1.mastery import router as mastery_router
+
+from app.api.v1.lecture_scripts import router as lecture_scripts_router
+from app.api.v1.lecture_voice import router as lecture_voice_router
+from app.api.v1.catchup import router as catchup_router
+from app.api.v1.revision import router as revision_router
+
+from app.api.v1.student_home import router as student_home_router
+from app.api.v1.institutions.router import router as institutions_router
+
 api_router = APIRouter(
     prefix="/api/v1",
 )
 
 
 api_router.include_router(health_router)
-api_router.include_router(institution_router)
 api_router.include_router(users_router)
+api_router.include_router(institutions_router)
 api_router.include_router(courses_router)
-api_router.include_router(departments_router)
-api_router.include_router(faculty_router)
-api_router.include_router(students_router)
 api_router.include_router(lectures_router)
+# Before notes_router, and it has to stay there. Routes are matched in the order they
+# are registered, and notes_router owns `/notes/{note_id}`, which would otherwise
+# swallow the literal `/notes/lecture-voices` and reject it as a malformed UUID. A
+# two-segment path would not help: `/notes/lecture/{lecture_id}` already exists.
+# tests/test_lecture_voice.py asserts the route still resolves, so a future reorder
+# fails a test instead of silently removing the server voice.
+api_router.include_router(lecture_voice_router)
 api_router.include_router(notes_router)
 api_router.include_router(search_router)
 api_router.include_router(analytics_router)
@@ -61,3 +73,15 @@ api_router.include_router(flashcards_router)
 api_router.include_router(study_planner_router)
 
 api_router.include_router(resources_router)
+
+api_router.include_router(student_progress_router)
+
+api_router.include_router(mastery_router)
+
+api_router.include_router(revision_router)
+api_router.include_router(catchup_router)
+api_router.include_router(lecture_scripts_router)
+# lecture_voice_router is registered above, ahead of notes_router, for the reason
+# given there.
+
+api_router.include_router(student_home_router)

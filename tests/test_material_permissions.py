@@ -16,6 +16,8 @@ from app.api.v1.notes import router as notes
 from app.api.v1.lectures import router as lectures
 from app.api.v1.auth import router as auth
 from app.api.v1.syllabus import coverage
+from app.api.v1 import student_progress as progress
+from app.api.v1 import mastery as mastery_api
 from app.api.v1.syllabus.router import course_router as syllabus_courses, router as syllabus_router
 from app.core.constants import NoteStatus, UserRole
 from app.database.dependencies.auth import get_current_user
@@ -27,7 +29,7 @@ from app.schemas.course import CourseCreate
 @pytest.fixture
 def environment(monkeypatch, tmp_path):
     app = FastAPI()
-    for router in [notes.router, lectures.router, auth.router, syllabus_router, syllabus_courses, coverage.router]:
+    for router in [notes.router, lectures.router, auth.router, syllabus_router, syllabus_courses, coverage.router, progress.router, mastery_api.router]:
         app.include_router(router, prefix="/api/v1")
     db = Mock()
     user = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
@@ -250,3 +252,125 @@ def test_owner_can_queue_alignment_retry(environment, monkeypatch):
     assert e.note.lecture.alignment_status == "pending"
     e.db.commit.assert_called_once()
     queued.assert_called_once_with(e.note.lecture_id)
+
+
+def test_course_realignment_requires_owner_and_active_version(environment, monkeypatch):
+    e = environment
+    queued = Mock()
+    lecture_ids = [uuid4(), uuid4()]
+    monkeypatch.setattr(coverage, "run_lecture_alignment", queued)
+    monkeypatch.setattr(coverage, "active_version", lambda db, course_id: None)
+    monkeypatch.setattr(coverage, "queue_course_realignment", lambda db, course_id: lecture_ids)
+    assert e.client.post(f"/api/v1/courses/{e.course.id}/syllabus/realign").status_code == 409
+    queued.assert_not_called()
+
+    monkeypatch.setattr(coverage, "active_version", lambda db, course_id: uuid4())
+    response = e.client.post(f"/api/v1/courses/{e.course.id}/syllabus/realign")
+    assert response.status_code == 202
+    assert response.json() == {"status": "pending", "queued_lectures": 2}
+    assert [call.args[0] for call in queued.call_args_list] == lecture_ids
+
+    e.user.role = UserRole.STUDENT
+    assert e.client.post(f"/api/v1/courses/{e.course.id}/syllabus/realign").status_code == 403
+
+
+def test_student_progress_needs_course_access(environment, monkeypatch):
+    e = environment
+    e.user.role = UserRole.STUDENT
+    monkeypatch.setattr(progress, "checked_version", lambda *_: None)
+    monkeypatch.setattr(progress, "student_progress", lambda db, user, course_id, version: {
+        "course_id": course_id, "syllabus_document_id": version,
+        "teaching": {"total_topics": 1, "covered": 1, "partially_covered": 0, "mentioned": 0,
+                     "not_covered": 0, "coverage_percentage": 100.0},
+        "mastery": {"total_topics": 1, "mastered": 0, "developing": 0, "struggling": 0,
+                    "unassessed": 1, "assessed_topics": 0, "quiz_accuracy": None,
+                    "recall_accuracy": None, "answered": 0, "reviews": 0},
+        "units": [],
+    })
+    body = e.client.get(f"/api/v1/courses/{e.course.id}/student-progress")
+    assert body.status_code == 200
+    # Teaching coverage of 100% never implies the student has mastered anything.
+    assert body.json()["teaching"]["coverage_percentage"] == 100.0
+    assert body.json()["mastery"]["unassessed"] == 1
+    assert body.json()["mastery"]["mastered"] == 0
+
+    e.user.enrolled = False
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/student-progress").status_code == 403
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/revision-plan").status_code == 403
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/syllabus/continuity").status_code == 403
+
+
+TEACHING = {"total_topics": 1, "covered": 1, "partially_covered": 0, "mentioned": 0,
+            "not_covered": 0, "coverage_percentage": 100.0}
+EMPTY_MASTERY = {"total_topics": 1, "assessed_topics": 0,
+                 "categories": {"not_assessed": 1, "insufficient_evidence": 0,
+                                "learning": 0, "developing": 0, "proficient": 0,
+                                "strong": 0},
+                 "average_estimated_mastery": None, "average_confidence": None,
+                 "attempts": 0, "correct": 0, "distinct_questions": 0,
+                 "due_for_review": 0}
+
+
+def stub_mastery(monkeypatch, seen):
+    monkeypatch.setattr(mastery_api, "checked_version", lambda *_: None)
+
+    def overview(db, user, course_id, version):
+        seen.append(user.id)
+        return {"course_id": course_id, "syllabus_document_id": version,
+                "computed_at": datetime.now(timezone.utc), "teaching": TEACHING,
+                "mastery": EMPTY_MASTERY,
+                "evidence_coverage": {"answered_questions": 0, "mapped_questions": 0,
+                                      "unmapped_questions": 0},
+                "unattributed_attempts": 0, "thresholds": {}, "units": []}
+
+    monkeypatch.setattr(mastery_api, "mastery_overview", overview)
+    return overview
+
+
+def test_a_student_reads_only_their_own_mastery(environment, monkeypatch):
+    e = environment
+    e.user.role = UserRole.STUDENT
+    seen = []
+    stub_mastery(monkeypatch, seen)
+    body = e.client.get(f"/api/v1/courses/{e.course.id}/mastery")
+    assert body.status_code == 200
+    # The service is asked about the token holder, and nothing else can be named:
+    # no route here takes a student identifier at all.
+    assert seen == [e.user.id]
+    paths = [route.path for route in mastery_api.router.routes]
+    assert not any("user" in path or "student" in path for path in paths)
+    assert body.json()["teaching"]["coverage_percentage"] == 100.0
+    # A fully taught course still reports nothing mastered.
+    assert body.json()["mastery"]["categories"]["not_assessed"] == 1
+    assert body.json()["mastery"]["average_estimated_mastery"] is None
+
+    e.user.enrolled = False
+    for path in ("mastery", "mastery/revision-queue", f"mastery/topics/{uuid4()}"):
+        assert e.client.get(f"/api/v1/courses/{e.course.id}/{path}").status_code == 403
+
+
+def test_only_the_owning_teacher_sees_cohort_insights(environment, monkeypatch):
+    e = environment
+    monkeypatch.setattr(mastery_api, "checked_version", lambda *_: None)
+    monkeypatch.setattr(mastery_api, "cohort_insights", lambda db, course, version: {
+        "course_id": course.id, "syllabus_document_id": version,
+        "generated_at": datetime.now(timezone.utc), "students_enrolled": 4,
+        "minimum_sample_size": 3, "teaching": TEACHING, "topics": []})
+    monkeypatch.setattr(mastery_api, "course_question_mappings",
+                        lambda db, course_id, status=None: {
+                            "course_id": course_id, "total_questions": 0,
+                            "authoritative": 0, "provisional": 0, "rejected": 0,
+                            "unmapped": 0, "items": []})
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/mastery/insights").status_code == 200
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/question-mappings").status_code == 200
+
+    # A student, including one enrolled in the course, cannot read the class view or
+    # change what a question is attributed to.
+    e.user.role = UserRole.STUDENT
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/mastery/insights").status_code == 403
+    assert e.client.get(f"/api/v1/courses/{e.course.id}/question-mappings").status_code == 403
+    assert e.client.post(
+        f"/api/v1/courses/{e.course.id}/question-mappings/{uuid4()}/0",
+        json={"topic_id": str(uuid4())}).status_code == 403
+    assert e.client.post(
+        f"/api/v1/courses/{e.course.id}/question-mappings/backfill").status_code == 403

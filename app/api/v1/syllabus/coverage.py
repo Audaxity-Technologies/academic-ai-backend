@@ -8,12 +8,15 @@ from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
 from app.models.user import User
 from app.schemas.syllabus_coverage import (
-    AlignmentQueued, CourseProgress, LectureCoverage, LectureSummary, TopicProgress,
+    AlignmentQueued, CourseProgress, LectureCoverage, LectureSummary,
+    RealignmentQueued, TopicProgress,
 )
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
-from app.services.syllabus_alignment_service import run_lecture_alignment
+from app.services.syllabus_alignment_service import (
+    active_version, queue_course_realignment, run_lecture_alignment,
+)
 from app.services.syllabus_coverage_service import checked_version, course_progress, lecture_progress
 
 router = APIRouter(tags=["Syllabus coverage"])
@@ -32,10 +35,28 @@ def remaining(course_id: UUID, version_id: UUID | None = None, legacy: bool = Fa
               offset: int = Query(0, ge=0), limit: int | None = Query(None, ge=1, le=200),
               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     report = progress(course_id, version_id, legacy, db, user)
+    # Never taught first, then partly taught, then merely mentioned, then weak evidence.
     priority = {"not_covered": 0, "partially_covered": 1, "mentioned": 2}
-    topics = sorted((topic for unit in report["units"] for topic in unit["topics"]
-                   if topic["status"] in priority), key=lambda topic: priority[topic["status"]])
+    topics = sorted(
+        (topic for unit in report["units"] for topic in unit["topics"]
+         if topic["status"] in priority or topic["needs_review"]),
+        key=lambda topic: priority.get(topic["status"], 3),
+    )
     return topics[offset:offset + limit if limit is not None else None]
+
+
+@router.post("/courses/{course_id}/syllabus/realign", status_code=202,
+             response_model=RealignmentQueued)
+def realign(course_id: UUID, tasks: BackgroundTasks,
+            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Queue alignment of every transcribed lecture against the active syllabus version."""
+    CourseService(db).get_course(course_id, user)
+    if active_version(db, course_id) is None:
+        raise HTTPException(409, "Confirm a syllabus version before realigning lectures.")
+    lecture_ids = queue_course_realignment(db, course_id)
+    for lecture_id in lecture_ids:
+        tasks.add_task(run_lecture_alignment, lecture_id)
+    return {"status": "pending", "queued_lectures": len(lecture_ids)}
 
 
 @router.get("/lectures/{lecture_id}/syllabus-mapping", response_model=LectureCoverage)

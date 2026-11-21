@@ -21,6 +21,9 @@ class TopicPerformance(BaseModel):
     correct: int
     incorrect: int
     unanswered: int
+    # Open responses are practised but never marked, so they sit outside correct and
+    # incorrect rather than being counted as either.
+    open_responses: int = 0
 
 
 class LearningProgressResponse(BaseModel):

@@ -30,3 +30,23 @@ dependencies = [
     "sqlalchemy>=2.1.4",
     "uvicorn[standard]>=0.52.3",
 ]
+
+[project.optional-dependencies]
+# The local lecture voice, optional on purpose. The server reports honestly when it is
+# absent and the player falls back to the browser's own speech, so a deployment that does
+# not want a 327 MB model simply does not install this group.
+#
+# Licence is why these packages and not the better-reviewed ones: Kokoro-82M is Apache-2.0
+# *including its weights*. XTTS-v2 (Coqui Public Model License) and F5-TTS (CC-BY-NC-4.0)
+# are non-commercial and cannot ship in a product students pay for.
+voice = [
+    "kokoro>=0.9,<1",
+    "misaki>=0.9,<1",
+    "soundfile>=0.13",
+    # Kokoro's English G2P loads this spaCy model and, when it is missing, shells out to
+    # `pip install` from inside the request that needed it: 12.8 MB fetched from GitHub
+    # while a student waits for the first line of a lecture, and an outright failure on a
+    # host that is offline or has a read-only filesystem. Declaring it means it is in
+    # place before the first request instead of being installed by one.
+    "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]

@@ -43,6 +43,8 @@ class TopicProgress(BaseModel):
     unit_id: UUID | None
     number: str | None
     status: CoverageStatus
+    # True when a lecture produced a verdict whose evidence could not be verified.
+    needs_review: bool = False
     history: list[LectureEvidence]
 
 
@@ -78,4 +80,8 @@ class LectureCoverage(LectureSummary):
 
 class AlignmentQueued(BaseModel):
     status: str
+
+
+class RealignmentQueued(AlignmentQueued):
+    queued_lectures: int
 

@@ -32,6 +32,8 @@ class GoalReplan(BaseModel):
     start_date: date
     deadline: date
     daily_minutes: int = Field(ge=5, le=360)
+    # Opt in to move targets whose topic was replaced by a newer syllabus version.
+    retarget: StrictBool = False
 
     @model_validator(mode="after")
     def check_schedule(self):
@@ -56,6 +58,14 @@ class SessionResponse(BaseModel):
     completed_at: datetime | None
 
 
+class GoalTarget(BaseModel):
+    topic_id: UUID | None
+    title: str
+    status: Literal["current", "superseded", "retired", "manual"]
+    current_topic_id: UUID | None
+    current_title: str | None
+
+
 class GoalResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -66,5 +76,7 @@ class GoalResponse(BaseModel):
     minutes_per_item: int
     daily_minutes: int
     unscheduled_minutes: int
+    topic_targets: list[GoalTarget]
+    superseded_targets: int
     sessions: list[SessionResponse]
 

@@ -10,6 +10,7 @@ from app.models.practice_exam import PracticeExam
 from app.models.question_paper import QuestionPaper
 from app.models.study_plan import StudyGoal, StudySession
 from app.models.syllabus import SyllabusTopic
+from app.services.practice_grading import is_scored, was_answered, was_correct
 from app.services.syllabus_alignment_service import active_version
 
 COUNTERS = (
@@ -24,7 +25,8 @@ def aggregate_activity(exams, reviews, sessions, zone, first, last):
     while day <= last:
         days[day] = {"day": day, **dict.fromkeys(COUNTERS, 0)}
         day += timedelta(days=1)
-    topics = defaultdict(lambda: {"correct": 0, "incorrect": 0, "unanswered": 0})
+    topics = defaultdict(lambda: {"correct": 0, "incorrect": 0, "unanswered": 0,
+                                  "open_responses": 0})
     unanswered = submitted_exams = 0
     for exam in exams:
         result = exam.result
@@ -35,12 +37,19 @@ def aggregate_activity(exams, reviews, sessions, zone, first, last):
         stats = days[submitted]
         for question, feedback in zip(exam.questions, result["feedback"]):
             topic = topics[UUID(question["topic_id"])]
-            if feedback["choice"] is None:
+            if not is_scored(feedback):
+                # An open response. The student did the work, so it counts as activity,
+                # but nobody marked it, so it is neither correct nor incorrect.
+                if was_answered(feedback):
+                    stats["answered"] += 1
+                    topic["open_responses"] += 1
+                continue
+            if not was_answered(feedback):
                 topic["unanswered"] += 1
                 unanswered += 1
             else:
                 stats["answered"] += 1
-                if feedback["correct"]:
+                if was_correct(feedback) is True:
                     topic["correct"] += 1
                     stats["correct"] += 1
                 else:

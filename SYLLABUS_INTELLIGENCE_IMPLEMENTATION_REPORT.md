@@ -1,5 +1,9 @@
 # Syllabus Intelligence & Lecture-to-Syllabus Mapping Implementation Report
 
+> Historical record of the first (Windsurf) pass. Superseded by `SYLLABUS.md`.
+> The notes-based `syllabus_mapper` modules it describes have since been deleted,
+> and the open questions it raises are answered there.
+
 ## A. Existing Architecture Discovered
 
 ### Database Models

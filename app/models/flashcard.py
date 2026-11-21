@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
 
@@ -15,6 +15,11 @@ class Flashcard(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
     topic_id: Mapped[UUID | None] = mapped_column(ForeignKey("syllabus_topics.id", ondelete="SET NULL"))
+    # The student's own grouping. Optional, and never part of scheduling: moving a card
+    # between decks leaves its SM-2 state exactly as it was.
+    deck_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("flashcard_decks.id", ondelete="SET NULL"), index=True,
+    )
     lecture_id: Mapped[UUID | None] = mapped_column(ForeignKey("lectures.id", ondelete="SET NULL"))
     kind: Mapped[str] = mapped_column(String(20))
     origin: Mapped[str] = mapped_column(String(20), default="manual")
@@ -25,6 +30,8 @@ class Flashcard(Base):
     repetitions: Mapped[int] = mapped_column(Integer, default=0)
     interval_days: Mapped[int] = mapped_column(Integer, default=0)
     review_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    deck = relationship("FlashcardDeck", back_populates="cards")
 
 
 class FlashcardReview(Base):

@@ -1,5 +1,11 @@
 # Student Intelligence Suite - Project Summary
 
+> Planning document from an earlier pass, kept for its API research and phasing.
+> Its feature matrix describes intentions, not this repository: several features it
+> marks implemented (viva practice, study groups, multilingual notes, calendar and
+> notification integrations) do not exist here. For what is built, see
+> `STUDENT_INTELLIGENCE.md` and `SYLLABUS.md`.
+
 **Generated:** November 8, 2026  
 **Status:** Phase 0 Complete (Audit, Research, Planning, Architecture)  
 **Next Phase:** Phase 1 Implementation

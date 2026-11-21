@@ -11,14 +11,34 @@ from app.models.rag_chunk import RAGChunk
 from app.models.syllabus_document import SyllabusDocument
 from app.models.syllabus_unit import SyllabusUnit
 from app.models.syllabus_subtopic import SyllabusSubtopic
+from app.models.syllabus_topic_link import SyllabusTopicLink
 from app.models.conversation import ConversationThread, ConversationMessage
 
 from app.models.practice_exam import PracticeExam
 from app.models.question_paper import QuestionPaper
 from app.models.flashcard import Flashcard, FlashcardReview
+from app.models.flashcard_deck import FlashcardDeck
 from app.models.study_plan import StudyGoal, StudySession
+from app.models.question_topic_mapping import QuestionTopicMapping
+from app.models.topic_mastery import TopicMastery
+from app.models.lecture_script import NoteLectureScript
+from app.models.academic_context import AcademicContext
+from app.models.student_profile import StudentProfile
+from app.models.student_bookmark import StudentBookmark
+from app.models.student_notification import StudentNotification
+from app.models.institution import Institution, InstitutionSettings, InstitutionMembership
+from app.models.academic_structure import (
+    Campus,
+    Department,
+    AcademicYear,
+    AcademicTerm,
+    AcademicGroup,
+    InstitutionRoleAssignment,
+)
+from app.models.delivery_nudge import DeliveryNudge
 
 __all__ = [
+    "DeliveryNudge",
     "User",
     "Course",
     "SyllabusTopic",
@@ -26,11 +46,20 @@ __all__ = [
     "QuestionPaper",
     "Flashcard",
     "FlashcardReview",
+    "FlashcardDeck",
     "StudyGoal",
     "StudySession",
     "SyllabusDocument",
     "SyllabusUnit",
     "SyllabusSubtopic",
+    "SyllabusTopicLink",
+    "QuestionTopicMapping",
+    "TopicMastery",
+    "NoteLectureScript",
+    "AcademicContext",
+    "StudentProfile",
+    "StudentBookmark",
+    "StudentNotification",
     "Lecture",
     "Transcript",
     "Note",
@@ -38,4 +67,13 @@ __all__ = [
     "RAGChunk",
     "ConversationThread",
     "ConversationMessage",
+    "Institution",
+    "InstitutionSettings",
+    "InstitutionMembership",
+    "Campus",
+    "Department",
+    "AcademicYear",
+    "AcademicTerm",
+    "AcademicGroup",
+    "InstitutionRoleAssignment",
 ]

@@ -27,7 +27,12 @@ class NoteSection(BaseModel):
     examples: list[Example] = []
     definitions: list[Definition] = []
     formulas: list[str] = []
-    diagram: Diagram
+    # Optional, because most sections do not have a diagram and never did. While this
+    # was required, a single section without one failed response validation and
+    # returned 500 for `GET /notes/course/{id}` — so one ordinary note took out the
+    # student's entire lecture library, not just itself. The reader has always
+    # rendered a missing diagram by leaving it out.
+    diagram: Diagram | None = None
     instructor_emphasis: list[str] = []
     common_misconceptions: list[str] = []
 
@@ -40,9 +45,13 @@ class QuestionAnswer(BaseModel):
 class NoteContent(BaseModel):
     title: str
     summary: str
-    learning_objectives: list[str]
-    sections: list[NoteSection]
-    questions_and_answers: list[QuestionAnswer]
+    # All defaulted for the same reason as `diagram`: these describe what a note
+    # happens to contain, not what it must contain, and a note that omits one is
+    # readable. Requiring them meant a list endpoint could be brought down by the
+    # least complete note in it.
+    learning_objectives: list[str] = []
+    sections: list[NoteSection] = []
+    questions_and_answers: list[QuestionAnswer] = []
     revision_summary: str | None = None
 
 

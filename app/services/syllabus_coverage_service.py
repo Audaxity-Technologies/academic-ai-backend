@@ -81,6 +81,7 @@ def course_progress(db, course_id, version, user):
         unit["topics"].append({
             "id": topic.id, "title": topic.title, "unit_id": topic.syllabus_unit_id,
             "parent_id": topic.parent_id, "number": topic.number, "status": strongest,
+            "needs_review": any(item["needs_review"] for item in items),
             "history": [item for item in items if item["status"] != "not_covered" or item["needs_review"]],
         })
     for unit in units.values():

@@ -13,6 +13,7 @@ from app.models.syllabus_document import SyllabusDocument
 from app.models.syllabus_unit import SyllabusUnit
 from app.rag.embeddings import embed_documents
 from app.schemas.syllabus_document import SyllabusHierarchy
+from app.services.syllabus_continuity_service import link_versions
 
 logger = logging.getLogger(__name__)
 
@@ -160,11 +161,34 @@ class SyllabusDocumentService:
         for topic, vector in zip(topic_rows, embed_documents(embedding_inputs), strict=True):
             topic.embedding = vector
         self.db.add_all(topic_rows)
+        previous_active = self.db.scalar(select(SyllabusDocument.id).where(
+            SyllabusDocument.course_id == document.course_id,
+            SyllabusDocument.is_active.is_(True),
+        ))
         self.db.execute(update(SyllabusDocument).where(
             SyllabusDocument.course_id == document.course_id,
             SyllabusDocument.is_active.is_(True),
         ).values(is_active=False))
         document.is_active = True
         document.confirmed_at = func.now()
+        self.db.flush()
+        self.link_previous_version(document, previous_active)
         self.db.commit()
+
+    def link_previous_version(self, document, previous_active):
+        """Record which new topic each superseded topic became, for student history.
+
+        Activation must not depend on this, so a failure is logged and the version
+        still goes live with its own topics intact.
+        """
+        if previous_active is None or previous_active == document.id:
+            return
+        try:
+            with self.db.begin_nested():
+                links = link_versions(self.db, document.course_id, previous_active, document.id)
+            logger.info("Linked %s topics from syllabus version %s into %s",
+                        links, previous_active, document.id)
+        except Exception:
+            logger.exception("Could not link syllabus version %s into %s for course %s",
+                             previous_active, document.id, document.course_id)
 
