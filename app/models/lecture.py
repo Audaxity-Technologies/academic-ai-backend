@@ -87,8 +87,23 @@ class Lecture(Base):
     alignment_status: Mapped[str | None] = mapped_column(String(30))
     alignment_error: Mapped[str | None] = mapped_column(String(255))
 
+    # Which planned class this lecture was delivered for, when the teacher recorded it
+    # from a planned class. Nullable and SET NULL: a lecture recorded outside the plan
+    # is still a lecture, and deleting a plan must not delete the teaching it produced.
+    planned_class_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("planned_classes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     course = relationship(
         "Course",
+        back_populates="lectures",
+    )
+
+    planned_class = relationship(
+        "PlannedClass",
         back_populates="lectures",
     )
 

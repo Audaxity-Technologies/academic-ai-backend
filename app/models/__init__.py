@@ -36,9 +36,19 @@ from app.models.academic_structure import (
     InstitutionRoleAssignment,
 )
 from app.models.delivery_nudge import DeliveryNudge
+from app.models.teaching_plan import (
+    ClassMaterial,
+    PlannedClass,
+    PlannedClassTopic,
+    TeachingPlan,
+)
 
 __all__ = [
     "DeliveryNudge",
+    "TeachingPlan",
+    "PlannedClass",
+    "PlannedClassTopic",
+    "ClassMaterial",
     "User",
     "Course",
     "SyllabusTopic",

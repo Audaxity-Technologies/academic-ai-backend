@@ -24,6 +24,7 @@ class LectureService:
         title: str,
         source_type: LectureSourceType,
         source_path: str | None = None,
+        planned_class_id: UUID | None = None,
     ) -> Lecture:
 
         lecture = Lecture(
@@ -32,6 +33,10 @@ class LectureService:
             source_type=source_type,
             source_path=source_path,
             status=LectureStatus.PROCESSING,
+            # Set when the teacher recorded from a planned class, so the delivery
+            # comparison has something to compare against. Callers that know nothing
+            # about plans keep working unchanged.
+            planned_class_id=planned_class_id,
         )
 
         return self.lecture_repository.create(lecture)

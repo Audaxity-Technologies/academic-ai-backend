@@ -10,6 +10,17 @@ from app.repositories.course_repository import CourseRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.course import CourseCreate, CourseUpdate
 
+# The columns that describe how a course is delivered, as opposed to what it is.
+# Listed once so creation, update and the planner cannot drift apart.
+DELIVERY_FIELDS = (
+    "semester",
+    "department",
+    "start_date",
+    "end_date",
+    "classes_per_week",
+    "class_duration_minutes",
+)
+
 
 class CourseService:
     def __init__(self, db: Session):
@@ -38,6 +49,7 @@ class CourseService:
             description=data.description,
             teacher_id=teacher.id,
             is_active=True,
+            **{field: getattr(data, field) for field in DELIVERY_FIELDS},
         )
 
         self.repo.create(course)
@@ -45,6 +57,23 @@ class CourseService:
         self.db.refresh(course)
 
         return course
+
+    def validate_delivery(self, course: Course) -> None:
+        """Re-check the term dates against the merged row, not just the payload.
+
+        The schema validator only sees what was sent. A teacher who moves only the
+        start date to after the existing end date sends a payload that is valid on
+        its own and would otherwise produce a course that ends before it begins.
+        """
+        if (
+            course.start_date
+            and course.end_date
+            and course.end_date < course.start_date
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="The course end date cannot be before its start date.",
+            )
 
     def get_course(
         self,
@@ -195,6 +224,14 @@ class CourseService:
         if data.is_active is not None:
             course.is_active = data.is_active
 
+        # Delivery settings use explicit-set semantics rather than "not None", so a
+        # teacher can clear a term date or a cadence by sending it as null. The older
+        # fields above keep their original behaviour, where null means "leave alone".
+        for field in DELIVERY_FIELDS:
+            if field in data.model_fields_set:
+                setattr(course, field, getattr(data, field))
+
+        self.validate_delivery(course)
         self.repo.update(course)
         self.db.commit()
         self.db.refresh(course)

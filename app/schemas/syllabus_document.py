@@ -14,6 +14,11 @@ class AcademicNode(BaseModel):
     number: Number | None = None
     description: str | None = Field(default=None, max_length=4000)
     pages: list[Annotated[int, Field(ge=1, strict=True)]] = Field(default_factory=list, max_length=250)
+    # Teaching hours the syllabus itself prints for this unit or topic. Optional, and
+    # absent is not zero: the teaching planner estimates when it is missing and tells
+    # the teacher which durations were estimated. Bounded so a misread "8-10" cannot
+    # claim a thousand-hour unit.
+    hours: float | None = Field(default=None, ge=0, le=400)
 
 
 class TopicNode(AcademicNode):

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,6 +35,11 @@ class SyllabusUnit(Base):
 
     number: Mapped[str | None] = mapped_column(String(80))
     pages: Mapped[list | None] = mapped_column(JSONB)
+
+    # Teaching hours printed in the syllabus for this unit, when it prints any. Null
+    # means the document did not say, not zero — the planner estimates in that case and
+    # labels the result as an estimate.
+    official_hours: Mapped[float | None] = mapped_column(Float)
 
     title: Mapped[str] = mapped_column(
         String(255),

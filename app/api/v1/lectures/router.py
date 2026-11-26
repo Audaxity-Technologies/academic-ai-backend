@@ -27,6 +27,7 @@ from app.ai.pipeline.chunking import chunk_transcript
 from app.ai.export.pdf_generator import generate_pdf
 from app.ai.export.html_renderer import render_html
 from app.services.syllabus_alignment_service import run_lecture_alignment
+from app.models.teaching_plan import PlannedClass, TeachingPlan
 
 
 router = APIRouter(
@@ -44,11 +45,35 @@ DEBUG_DIR = Path("debug_outputs")
 DEBUG_DIR.mkdir(exist_ok=True)
 
 
+def checked_planned_class(db, course_id, planned_class_id):
+    """Confirm a planned class belongs to this course before linking a lecture to it.
+
+    The foreign key alone would allow a lecture to be attached to another course's
+    plan, which would then report that course's syllabus as taught. Ownership of the
+    course itself is already established by the caller.
+    """
+    if planned_class_id is None:
+        return None
+    planned = db.get(PlannedClass, planned_class_id)
+    if planned is None:
+        raise HTTPException(status_code=404, detail="Planned class not found")
+    plan = db.get(TeachingPlan, planned.teaching_plan_id)
+    if plan is None or plan.course_id != course_id:
+        raise HTTPException(
+            status_code=409,
+            detail="That planned class belongs to a different course",
+        )
+    return planned.id
+
+
 class TranscriptRequest(BaseModel):
     course_id: UUID
     transcript: str = Field(min_length=1, max_length=2_000_000)
     filename: str = Field(default="transcript", max_length=255)
     title: str | None = Field(default=None, max_length=255)
+    # Which planned class this lecture delivers, when it was submitted from one.
+    # Optional: submitting a lecture outside any plan behaves exactly as before.
+    planned_class_id: UUID | None = None
 
 
 @router.post("/upload")
@@ -56,6 +81,7 @@ def upload_lecture(
     background_tasks: BackgroundTasks,
     course_id: UUID = Form(...),
     title: str | None = Form(None, max_length=255),
+    planned_class_id: UUID | None = Form(None),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -72,6 +98,7 @@ def upload_lecture(
     original_filename = Path(file.filename or "lecture_audio").name
     extension = Path(original_filename).suffix.lower() or ".webm"
     CourseService(db).get_course(course_id, current_user)
+    linked_class = checked_planned_class(db, course_id, planned_class_id)
     safe_filename = Path(file.filename or "lecture_audio").name
     if Path(safe_filename).suffix.lower() not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".flac"}:
         file.file.close()
@@ -104,6 +131,7 @@ def upload_lecture(
             title=lecture_title,
             source_type=LectureSourceType.AUDIO,
             source_path=str(file_path),
+            planned_class_id=linked_class,
         )
 
         result = process_lecture(str(file_path))
@@ -137,6 +165,7 @@ def upload_lecture(
 
         return {
             "lecture_id": str(lecture.id),
+            "planned_class_id": str(linked_class) if linked_class else None,
             "status": "completed",
             "transcript": result["transcript"],
             "notes": result["notes"],
@@ -180,6 +209,7 @@ def process_transcript(
     5. Persist mapping results
     """
     CourseService(db).get_course(request.course_id, current_user)
+    linked_class = checked_planned_class(db, request.course_id, request.planned_class_id)
     if not request.transcript.strip():
         raise HTTPException(status_code=422, detail="Transcript cannot be blank")
     safe_filename = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(request.filename).stem)[:120] or "transcript"
@@ -229,6 +259,7 @@ def process_transcript(
             course_id=request.course_id,
             title=lecture_title,
             source_type=LectureSourceType.TRANSCRIPT,
+            planned_class_id=linked_class,
         )
 
         lecture_service.save_transcript(
@@ -255,6 +286,7 @@ def process_transcript(
 
         return {
             "lecture_id": str(lecture.id),
+            "planned_class_id": str(linked_class) if linked_class else None,
             "status": "completed",
             "transcript_length": len(transcript),
             "chunks": len(chunks),

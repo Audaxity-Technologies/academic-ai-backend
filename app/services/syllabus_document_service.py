@@ -7,6 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.ai.syllabus.structurer import inspect_hierarchy, parse_syllabus
+from app.core.config import settings
 from app.models.course import Course
 from app.models.syllabus import SyllabusTopic
 from app.models.syllabus_document import SyllabusDocument
@@ -19,6 +20,33 @@ logger = logging.getLogger(__name__)
 
 
 PARSING_STAGES = {"extracting", "structuring", "validating"}
+
+
+def embedding_inputs(hierarchy) -> list[str]:
+    """The text embedded for each topic, in the order the topic rows are created.
+
+    A pure function of the hierarchy, deliberately: it lets `confirm` compute the
+    embeddings before it takes any database lock, and it doubles as the fingerprint
+    that proves the draft did not change in between. The traversal must stay identical
+    to the one in `confirm`, which is why both are depth-first over units then topics
+    then subtopics.
+    """
+    inputs: list[str] = []
+
+    def walk(nodes, path):
+        for node in nodes:
+            context = (*path, node.title)
+            inputs.append(" > ".join(context) + (
+                f"\n{node.description}" if node.description else ""
+            ) + (
+                "\nSubtopics: " + ", ".join(child.title for child in node.subtopics)
+                if node.subtopics else ""
+            ))
+            walk(node.subtopics, context)
+
+    for unit in hierarchy.units:
+        walk(unit.topics, (unit.title,))
+    return inputs
 
 
 class DocumentConflict(ValueError):
@@ -71,8 +99,19 @@ class SyllabusDocumentService:
             document.parsing_status = stage
             self.db.commit()
 
+        # Native extraction applies to PDFs only: `parse_document` rejects the flag for
+        # any other format, and DOCX has no path but Docling anyway. Deciding here,
+        # before any work starts, is deliberate — Docling holds a module-level lock for
+        # the whole conversion, so abandoning a slow run on a timeout would leave that
+        # lock held and block every later parse in the process.
+        native_pdf = (
+            settings.SYLLABUS_PDF_EXTRACTION == "native"
+            and (document.file_type or "").lower() == "pdf"
+        )
         try:
-            hierarchy, report, _ = parse_syllabus(path, on_stage=publish_stage)
+            hierarchy, report, _ = parse_syllabus(
+                path, on_stage=publish_stage, native_pdf=native_pdf
+            )
             lock_attempt()
             document.hierarchy = hierarchy.model_dump(mode="json")
             document.parsing_report = report.model_dump(mode="json")
@@ -109,57 +148,99 @@ class SyllabusDocumentService:
         }
         self.db.commit()
 
-    def confirm(self, document):
-        self.db.scalar(select(Course.id).where(Course.id == document.course_id).with_for_update())
-        self.db.refresh(document, with_for_update=True)
-        if document.is_active and document.confirmed_at:
-            return
-        self.lock_document(document)
+    def checked_hierarchy(self, document) -> SyllabusHierarchy:
+        """The draft, validated and ready to confirm. Raises if it is not."""
         if document.parsing_status != "completed" or document.hierarchy is None:
             raise ValueError("Parse and review the syllabus before confirming it.")
         hierarchy = SyllabusHierarchy.model_validate(document.hierarchy)
         _, topics, _ = inspect_hierarchy(hierarchy, document.parsing_report["pages_processed"])
         if not topics or any(not unit.topics for unit in hierarchy.units):
             raise ValueError("Every unit must have at least one topic before confirmation.")
+        return hierarchy
+
+    def confirm(self, document):
+        """Activate a reviewed draft: create its units and topics, and embed them.
+
+        Embeddings are computed BEFORE the course row is locked, which is the whole
+        shape of this method.
+
+        Generating them is a machine-learning call: on a cold host it downloads the
+        model, and even warm it is seconds of CPU for a large syllabus. It used to run
+        between `SELECT ... FOR UPDATE` on the course and the final `COMMIT`, so that
+        work happened while holding a row lock. An HTTP client giving up does not
+        cancel the server thread, so one slow confirm left a transaction open with the
+        course row locked — observed here as a backend `idle in transaction` for 21
+        minutes, with every later confirm blocked behind it on `transactionid`. The
+        course was effectively frozen until the process was restarted.
+
+        Embedding inputs depend only on the stored hierarchy, never on database state,
+        so they can be computed before any lock is taken. The hierarchy is fingerprinted
+        before and after locking: if the draft was edited in between, the precomputed
+        vectors no longer line up with the rows about to be written, and the caller is
+        told to confirm again rather than being given mismatched embeddings.
+        """
+        if document.is_active and document.confirmed_at:
+            return
+
+        # --- outside the lock: validate, then do the slow machine-learning work ---
+        hierarchy = self.checked_hierarchy(document)
+        inputs = embedding_inputs(hierarchy)
+        fingerprint = inputs
+        vectors = embed_documents(inputs)
+        if len(vectors) != len(inputs):
+            raise DocumentConflict(
+                "The embedding model returned the wrong number of vectors. Retry confirmation."
+            )
+
+        # --- now take the locks and write, with no model work in between ---
+        self.db.scalar(select(Course.id).where(Course.id == document.course_id).with_for_update())
+        self.db.refresh(document, with_for_update=True)
+        if document.is_active and document.confirmed_at:
+            return
+        self.lock_document(document)
+        hierarchy = self.checked_hierarchy(document)
+        if embedding_inputs(hierarchy) != fingerprint:
+            raise DocumentConflict(
+                "This draft changed while it was being prepared. Confirm it again."
+            )
 
         legacy_unit = self.db.scalar(select(SyllabusUnit.id).where(
             SyllabusUnit.syllabus_document_id == document.id
         ).limit(1))
         if legacy_unit is not None:
             raise DocumentConflict("This draft has legacy hierarchy rows. Upload a new version to preserve them.")
-        topic_rows, embedding_inputs = [], []
+        topic_rows = []
 
         def add_topics(nodes, unit, parent, path):
             for node in nodes:
                 context = (*path, node.title)
+                # `embedding_inputs` walks the hierarchy in exactly this order, so the
+                # row's position is also its index into the precomputed vectors.
+                index = len(topic_rows)
                 topic = SyllabusTopic(
                     course_id=document.course_id, syllabus_document_id=document.id,
                     syllabus_unit_id=unit.id, parent=parent, title=node.title,
                     description=node.description, number=node.number, pages=node.pages,
-                    position=len(topic_rows),
+                    position=index, official_hours=node.hours, embedding=vectors[index],
                 )
                 topic_rows.append(topic)
-                embedding_inputs.append(" > ".join(context) + (
-                    f"\n{node.description}" if node.description else ""
-                ) + (
-                    "\nSubtopics: " + ", ".join(child.title for child in node.subtopics)
-                    if node.subtopics else ""
-                ))
                 add_topics(node.subtopics, unit, topic, context)
 
         for position, node in enumerate(hierarchy.units):
             unit = SyllabusUnit(
                 syllabus_document_id=document.id, unit_number=position + 1,
                 title=node.title, description=node.description, position=position,
-                number=node.number, pages=node.pages,
+                number=node.number, pages=node.pages, official_hours=node.hours,
                 page_reference=", ".join(map(str, node.pages))[:100] or None,
             )
             self.db.add(unit)
             self.db.flush()
             add_topics(node.topics, unit, None, (node.title,))
 
-        for topic, vector in zip(topic_rows, embed_documents(embedding_inputs), strict=True):
-            topic.embedding = vector
+        if len(topic_rows) != len(vectors):
+            raise DocumentConflict(
+                "The draft no longer matches its prepared embeddings. Confirm it again."
+            )
         self.db.add_all(topic_rows)
         previous_active = self.db.scalar(select(SyllabusDocument.id).where(
             SyllabusDocument.course_id == document.course_id,

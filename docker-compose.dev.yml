@@ -1,0 +1,72 @@
+# A development PostgreSQL with pgvector already built in.
+#
+# Why this file exists: the backend's migrations run `CREATE EXTENSION vector`, and
+# pgvector has no installer for PostgreSQL on Windows — it needs an MSVC build against
+# the server's headers. The official `pgvector/pgvector` image ships the extension
+# compiled, so `docker compose up` gives every developer the same database in one step
+# instead of each person building the extension by hand.
+#
+# It deliberately listens on 5433, not 5432, so it sits alongside a PostgreSQL already
+# installed on the machine rather than fighting it for the port. Nothing here touches
+# an existing local server or its data.
+#
+# Usage (PowerShell). The password is yours to choose and is never committed:
+#   $env:AUDAXITY_DB_PASSWORD = 'choose-a-dev-password'
+#   docker compose -f docker-compose.dev.yml up -d
+#   $env:DATABASE_URL = "postgresql://audaxity:$env:AUDAXITY_DB_PASSWORD@127.0.0.1:5433/audaxity"
+#   .\.venv\Scripts\alembic.exe upgrade head
+#
+# The URL uses the default psycopg2 driver, matching `.env.example`. psycopg3 is also
+# installed, so `postgresql+psycopg://` works too if you prefer it.
+#
+# Use 127.0.0.1, NOT localhost. On Windows `localhost` resolves to ::1 as well as
+# 127.0.0.1, and the port below is published on IPv4 only. libpq tries ::1 first and,
+# with no connect_timeout set, waits out the OS TCP timeout before falling back —
+# which measured 130 seconds per connection here against 0.04 seconds for the IPv4
+# literal. Every database call appeared to hang rather than fail.
+#
+# The port is bound to localhost, so the database is not reachable from the network.
+# The password still belongs in the environment rather than in this file: a credential
+# committed once stays in git history even after it is changed.
+
+services:
+  postgres:
+    # Pinned to a major version and a digest-free tag on purpose: the image tracks
+    # PostgreSQL 18, which is what the team already runs locally, so the dev database
+    # and a developer's own server behave the same way.
+    image: pgvector/pgvector:pg18
+    container_name: audaxity-pg
+    environment:
+      POSTGRES_USER: audaxity
+      # Supplied from the environment, never written into the repository.
+      # Compose refuses to start without it rather than falling back to a
+      # default that would then exist in git history forever.
+      POSTGRES_PASSWORD: ${AUDAXITY_DB_PASSWORD:?set AUDAXITY_DB_PASSWORD, e.g. $env:AUDAXITY_DB_PASSWORD='choose-a-dev-password'}
+      POSTGRES_DB: audaxity
+      # Deterministic collation, so ORDER BY on course and topic titles sorts the same
+      # way on every developer's machine and in CI.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # Bound to localhost explicitly. Without the address Docker would publish on
+      # every interface, which puts a trivially-credentialed database on the network.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # Mounted at /var/lib/postgresql, NOT /var/lib/postgresql/data. The PostgreSQL
+      # 18 images store data in a major-version subdirectory so that `pg_upgrade
+      # --link` can work across a single mount point, and they refuse to start if they
+      # find a data directory at the old path. Mounting the parent is what the 18+
+      # images expect.
+      - audaxity_pgdata:/var/lib/postgresql
+    healthcheck:
+      # `pg_isready` returns success while the server is still finishing first-time
+      # initialisation, so the check also confirms the database actually answers a
+      # query before anything depending on it is allowed to start.
+      test: ["CMD-SHELL", "pg_isready -U audaxity -d audaxity && psql -U audaxity -d audaxity -c 'select 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  audaxity_pgdata:

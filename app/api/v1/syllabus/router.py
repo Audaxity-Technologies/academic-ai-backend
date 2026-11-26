@@ -38,6 +38,23 @@ def legacy_upload(course_id: UUID = Form(...), file: UploadFile = File(...),
     return store_upload(course_id, file, db, user)
 
 
+def discard_upload(path: Path) -> None:
+    """Delete a rejected upload without letting the cleanup mask the real error.
+
+    A corrupt PDF makes PyMuPDF fail inside `open`, and on Windows that can leave a
+    handle on the file. `unlink` then raises `PermissionError: [WinError 32]` from
+    inside the `except ValueError` block, which replaced a clean "The PDF is
+    unreadable or corrupt" 422 with a 500 and a stack trace. An undeleted temporary
+    file is worth far less than the right status code, so cleanup failure is logged
+    and swallowed.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not delete rejected syllabus upload %s", path,
+                       exc_info=True)
+
+
 def store_upload(course_id, file, db, user):
     CourseService(db).get_course(course_id, user)
     filename = Path(file.filename or "").name
@@ -57,11 +74,11 @@ def store_upload(course_id, file, db, user):
         SyllabusParser().validate(path)
         return SyllabusDocumentService(db).upload_document(course_id, path, filename)
     except ValueError as exc:
-        path.unlink(missing_ok=True)
+        discard_upload(path)
         raise HTTPException(422, str(exc)) from exc
     except Exception:
         db.rollback()
-        path.unlink(missing_ok=True)
+        discard_upload(path)
         raise
     finally:
         file.file.close()

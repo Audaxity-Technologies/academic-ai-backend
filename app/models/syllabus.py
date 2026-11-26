@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,6 +38,10 @@ class SyllabusTopic(Base):
     parent = relationship("SyllabusTopic", remote_side=[id])
     number: Mapped[str | None] = mapped_column(String(80))
     pages: Mapped[list | None] = mapped_column(JSONB)
+
+    # Teaching hours the syllabus prints against this topic, when it prints any. See
+    # SyllabusUnit.official_hours: null means unstated, and the planner says so.
+    official_hours: Mapped[float | None] = mapped_column(Float)
 
     title: Mapped[str] = mapped_column(
         String(255),

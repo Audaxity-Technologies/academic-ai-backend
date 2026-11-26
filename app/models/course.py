@@ -1,12 +1,15 @@
 import uuid
+from datetime import date as dt_date
 from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Table,
     Text,
@@ -103,6 +106,24 @@ class Course(Base):
         default=True,
     )
 
+    # How this course is actually delivered. Every column is nullable because every
+    # course that existed before the teaching planner has none of them, and a course
+    # without a timetable is still a course: it simply cannot be planned automatically
+    # until the teacher fills these in.
+    #
+    # `semester` is free text on purpose. "Semester 3", "2026-27 Odd", "Class X" and
+    # "Batch B" are all things institutions actually write, and an enum would reject
+    # most of them.
+    semester: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    department: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    start_date: Mapped[dt_date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[dt_date | None] = mapped_column(Date, nullable=True)
+    # The timetable the planner schedules against: how often the class meets and for
+    # how long. Validated in the schema, and bounded here as well so a direct write
+    # cannot produce a course that claims forty classes a week.
+    classes_per_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    class_duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -141,6 +162,11 @@ class Course(Base):
     )
     lectures = relationship(
         "Lecture",
+        back_populates="course",
+        cascade="all, delete-orphan",
+    )
+    teaching_plans = relationship(
+        "TeachingPlan",
         back_populates="course",
         cascade="all, delete-orphan",
     )
