@@ -31,6 +31,7 @@ from app.ai.materials.generation import (
     academic_level,
     generate_material,
 )
+from app.ai.materials.images import fetch_images
 from app.ai.materials.ppt_builder import build_deck
 from app.ai.materials.teaching_document import TopicBrief, build_teaching_document
 from app.models.syllabus import SyllabusTopic
@@ -45,7 +46,7 @@ from app.models.teaching_plan import (
     PlannedClass,
     PlannedClassTopic,
 )
-from app.schemas.class_material import DeckSpec
+from app.schemas.deck import DeckPlan
 
 logger = logging.getLogger(__name__)
 
@@ -309,10 +310,17 @@ class ClassMaterialService:
                     f"{course.name} ({course.code})" if course.code else course.name,
                     f"Class {planned_class.sequence} of {total}",
                 ]))
+                # Images are retrieved after the plan is validated and before the
+                # deck is drawn; what was found (and its licence) is stored with the
+                # content so the credits survive a re-render.
+                asset_dir = MATERIAL_DIR / "assets" / str(material.id)
+                plan = fetch_images(DeckPlan.model_validate(content), asset_dir)
+                content = plan.model_dump(mode="json")
                 file_path = str(build_deck(
-                    DeckSpec.model_validate(content),
+                    plan,
                     MATERIAL_DIR / f"{material.id}.pptx",
                     footer=footer,
+                    asset_root=asset_dir,
                 ))
             self._publish(material_id, attempt, content, meta, file_path)
         except UnusableMaterial as exc:

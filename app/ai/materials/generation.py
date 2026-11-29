@@ -108,24 +108,27 @@ def generate_material(kind: str, course, planned_class, topics, unit_titles,
     Raises `UnusableMaterial` when the answer does not validate, so the caller can
     record a failure the teacher can retry rather than storing something broken.
     """
-    if kind not in PROMPTS:
+    if kind not in PROMPTS and kind != "ppt":
         raise UnusableMaterial(f"Unknown material kind: {kind}")
 
     context = build_context(course, planned_class, topics, unit_titles, total_classes)
+
+    if kind == "ppt":
+        # The deck is planned in two validated passes by its own planner (format
+        # "deck-2"); see app/ai/materials/deck_planner.py. The neighbouring classes
+        # are in the context so the recap and closing slides are not invented.
+        from app.ai.materials.deck_planner import UnusableDeck, plan_deck
+        context += ("\n\nPREVIOUS CLASS\n" + describe_class(previous_class)
+                    + "\n\nNEXT CLASS\n" + describe_class(next_class))
+        try:
+            return plan_deck(context, topics, planned_class.duration_minutes,
+                             previous_class is not None)
+        except UnusableDeck as exc:
+            raise UnusableMaterial(str(exc)) from exc
+
     template = PROMPTS[kind]
     fields = {"context": context, "duration": planned_class.duration_minutes}
 
-    if kind == "ppt":
-        # Roughly one slide per four minutes of class. Raised from one per six: the
-        # fixed deck shape alone needs about eight slides before any topic is taught,
-        # and a budget that cannot fit the skeleton makes the model drop parts of it.
-        fields["slide_budget"] = max(8, min(34, planned_class.duration_minutes // 4))
-        # The deck's recap and next-class slides are part of its fixed shape, so the
-        # neighbouring classes have to be in the context or they get invented.
-        fields["context"] = context + (
-            "\n\nPREVIOUS CLASS\n" + describe_class(previous_class)
-            + "\n\nNEXT CLASS\n" + describe_class(next_class)
-        )
     if kind == "recap":
         if previous_class is not None:
             previous_topics = ", ".join(

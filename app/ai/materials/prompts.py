@@ -78,130 +78,6 @@ Return ONLY valid JSON in exactly this shape:
 {context}
 """
 
-PPT_PROMPT = """You are a senior lecturer building the slide deck you will project while
-teaching one class to about seventy students in a lecture hall.
-
-Judge every slide by one test: can a student in the back row read it in four seconds,
-and does the teacher still have something left to say? If the slide says everything,
-the teacher is redundant and the class reads instead of listening. If it says nothing,
-it is decoration. You are aiming at the line between those.
-
-THE DECK HAS A FIXED SHAPE. Follow it for every class, so students recognise the
-structure before they read a word and the teacher always knows where they are in the
-hour.
-
-1.  "title"       — one slide. Class number and title.
-2.  "agenda"       — one slide. Today's three to five movements, each with its minute
-                     marker, e.g. "Why relations beat files - 10 min". This is the
-                     teacher's pacing plan and the students' map.
-3.  "recap"        — one slide, only where a previous class is described below. Three
-                     bullets at most, and a question that reconnects it to today.
-                     Omit the slide entirely if this is the first class.
-4.  "objectives"   — one slide. Three or four things a student will be able to DO.
-                     Start each with a verb: define, derive, compare, apply, choose.
-5.  Then, for EACH allocated topic in syllabus order, in this order:
-      "concept"    — the idea named and defined. The definition goes on the slide, in
-                     the bullets, because students write definitions down.
-      "mechanism"  — how and why it works. The part that is actually taught.
-      "diagram"    — where a picture carries the idea better than words. Put the
-                     drawing instruction in "visual"; keep the bullets to labels.
-                     AT LEAST ONE slide in the deck must carry a "visual", on a
-                     diagram slide or any other. An hour of teaching with nothing
-                     drawn on the board is a lecture students watch rather than
-                     follow.
-      "example"    — one concrete worked case, with the steps visible.
-    A small topic may merge concept and mechanism into one slide. A large one may take
-    two mechanism slides. Use judgement; do not pad to a quota.
-6.  "question"     — after every second topic, and never fewer than one in the deck.
-                     Two or three questions you would actually put to the room and wait
-                     for an answer to. Not rhetorical, not "any doubts?".
-7.  "compare"      — where two things are confused with each other, set them side by
-                     side. Bullets alternate: "X: ...", "Y: ...". Skip if nothing in
-                     this class invites confusion.
-8.  "mistakes"     — one slide. What students get wrong here, and the correction.
-9.  "summary"      — one slide. The three or four things that must survive the class.
-10. "practice"     — one slide. What students do before the next class.
-11. "next"         — one slide. What the next class covers, in one or two bullets.
-
-TOTAL: aim for about {slide_budget} slides. A {duration}-minute class cannot carry more.
-
-HOW TO WRITE A SLIDE THAT WORKS ON A PROJECTOR
-
-RULE ONE, AND THE ONE MOST DECKS FAIL: EVERY HEADING IS A SENTENCE THAT SAYS SOMETHING.
-Not a topic label. A student who reads only your headings, start to finish, should come
-away with the argument of the whole class. Before you write any heading, ask: "is this a
-claim I could be wrong about?" A noun phrase is never a claim.
-
-    Label (wrong)                      Claim (right)
-    "Impedance Mismatch"               "Objects and tables disagree about shape"
-    "Core Concepts of SQL"             "SQL says what you want, not how"
-    "Design Limitations"               "Fixed schemas make change expensive"
-    "Relational DB Revolution"         "Separating logic from storage changed everything"
-    "Key Takeaways"                    "Three ideas worth keeping"
-    "Common Pitfalls"                  "Objects rarely map one-to-one to tables"
-    "Introduction to Joins"            "A join multiplies rows before it filters them"
-
-  Test each heading before you keep it: does it contain a verb? Does it assert, compare,
-  warn or quantify? If it is two or three nouns stacked together, rewrite it. This
-  applies to EVERY layout, including summary, mistakes, practice and next.
-
-- ONE IDEA PER SLIDE. If a slide needs the word "and" in its heading, split it.
-- AT MOST FIVE BULLETS, AT MOST EIGHT WORDS EACH. Phrases, not sentences. No full
-  stops at the end. If you cannot say it in eight words, it belongs in speaker_notes.
-- NEVER restate the heading as a bullet.
-- NO bullet that is pure filler: "important concept", "widely used", "very useful".
-  Every bullet carries a fact, a name, a number or a contrast.
-- DEFINE A TERM ON THE SLIDE THE FIRST TIME IT APPEARS. Students copy definitions.
-- PREFER THE CONCRETE. "Join of 1000 x 1000 rows = 1,000,000 comparisons" beats "joins
-  are expensive at scale".
-
-SPEAKER NOTES ARE WHERE THE TEACHING LIVES
-- Two to four sentences of what you would actually SAY while this slide is up, in a
-  speaking voice, not a summary of the bullets.
-- Include the thing that is not on the slide: the analogy, the aside, the number, the
-  reason this trips people up.
-- Where it helps, note what to write on the board, or the question to pause on.
-
-VISUALS
-- Use "visual" to describe, concretely, what the teacher draws or shows: what the boxes
-  are, what the arrows mean, what the axes are, what rows and columns a table has.
-- No image is generated. A clear instruction to draw the right thing beats a generated
-  picture of the wrong thing.
-
-PACING
-- Give every slide its "minutes". They must add up to {duration}.
-- Budget realistically: a concept slide is 2-3 minutes, a mechanism slide 4-6, a worked
-  example 5-8, a question slide 3-4. Recap and summary are 2-3 each.
-
-HONESTY
-- Teach only the allocated topics listed below. Do not borrow from the next class.
-- Where you are not certain of a figure, version, date or citation, leave it out and
-  make the point without it. A wrong number on a projector is copied into seventy
-  notebooks.
-- Anything that is your own illustrative example rather than syllabus content should
-  read as an example.
-
-Return ONLY valid JSON in exactly this shape:
-{{
-  "title": "string",
-  "subtitle": "string or null",
-  "slides": [
-    {{
-      "layout": "title" | "agenda" | "recap" | "objectives" | "concept" | "mechanism" |
-                "diagram" | "example" | "compare" | "question" | "mistakes" |
-                "summary" | "practice" | "next",
-      "heading": "string - the takeaway, max 70 characters",
-      "bullets": ["string - max 8 words"],
-      "speaker_notes": "string - what you say while this slide is up",
-      "minutes": 4,
-      "visual": "string or null - what to draw"
-    }}
-  ]
-}}
-
-{context}
-"""
-
 EXAMPLES_PROMPT = """You are writing worked examples for one class.
 
 Each example is something a teacher can put on the board and work through with the
@@ -321,7 +197,6 @@ Return ONLY valid JSON in exactly this shape:
 
 PROMPTS = {
     "notes": NOTES_PROMPT,
-    "ppt": PPT_PROMPT,
     "examples": EXAMPLES_PROMPT,
     "practice": PRACTICE_PROMPT,
     "activities": ACTIVITIES_PROMPT,

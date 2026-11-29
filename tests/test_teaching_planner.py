@@ -532,20 +532,36 @@ def test_classes_past_their_date_are_counted_as_behind(client, monkeypatch,
 # Material generation.
 # --------------------------------------------------------------------------- #
 
+# A deck in the current plan format ("deck-2"), which is what the generator returns
+# and what the service validates before retrieving images and rendering.
+_SAY = "Start with a spreadsheet nobody can edit at once, then ask why."
 DECK = {
+    "format": "deck-2",
     "title": "What a database is",
     "subtitle": "Why files stop being enough",
     "slides": [
-        {"layout": "title", "heading": "What a database is", "bullets": [],
-         "speaker_notes": "Start with a spreadsheet nobody can edit at once."},
-        {"layout": "objectives", "heading": "By the end of this class",
-         "bullets": ["Explain why databases exist", "Name three guarantees"],
-         "speaker_notes": None},
-        {"layout": "content", "heading": "From files to databases",
-         "bullets": ["Files duplicate data", "No concurrent writes"],
+        {"id": 1, "stage": "open", "layout": "title", "heading": "What a database is",
+         "minutes": 1, "speaker_notes": _SAY},
+        {"id": 2, "stage": "open", "layout": "roadmap", "heading": "Two ideas fill the hour",
+         "minutes": 2, "agenda": [{"label": "Why files fail", "minutes": 25},
+                                  {"label": "What a DBMS adds", "minutes": 35}],
+         "speaker_notes": _SAY},
+        {"id": 3, "stage": "open", "layout": "objectives",
+         "heading": "You will explain why databases exist", "minutes": 2,
+         "points": ["Explain why databases exist", "Name three guarantees"],
+         "speaker_notes": _SAY},
+        {"id": 4, "stage": "define", "layout": "concept", "topic": 1, "minutes": 30,
+         "heading": "Files duplicate data a database stores once",
+         "definition": "A DBMS stores shared data once and controls access to it.",
+         "points": ["Files duplicate data", "No concurrent writes"],
          "speaker_notes": "Draw two clerks editing one file."},
-        {"layout": "summary", "heading": "What we covered",
-         "bullets": ["Why databases exist"], "speaker_notes": None},
+        {"id": 5, "stage": "summarise", "layout": "summary", "minutes": 20,
+         "heading": "One copy, many users, rules enforced",
+         "points": ["Why databases exist"], "speaker_notes": _SAY},
+        {"id": 6, "stage": "close", "layout": "closing", "minutes": 5,
+         "heading": "Next we see how tables hold the data",
+         "points": ["List three files you share"], "next_up": "The relational model",
+         "speaker_notes": _SAY},
     ],
 }
 

@@ -330,7 +330,8 @@ MATERIAL_SCHEMAS: dict[str, type[BaseModel]] = {
     # `app.ai.materials.teaching_document`, not validated from one response, so it has
     # no single-shot schema to look up here.
     "notes": TeachingNotes,
-    "ppt": DeckSpec,
+    # The deck is validated as a DeckPlan (app.schemas.deck) by its own planner;
+    # DeckSpec remains only so decks stored in the previous format still load.
     "examples": ExampleSet,
     "practice": PracticeSet,
     "activities": ActivitySet,
