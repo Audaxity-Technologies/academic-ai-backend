@@ -32,6 +32,9 @@ def environment(monkeypatch, tmp_path):
     for router in [notes.router, lectures.router, auth.router, syllabus_router, syllabus_courses, coverage.router, progress.router, mastery_api.router]:
         app.include_router(router, prefix="/api/v1")
     db = Mock()
+    # The course notes list looks up each note's lecture and planned class;
+    # none are stored here, as for a lecture recorded outside the plan.
+    db.scalars.return_value = []
     user = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
     course = SimpleNamespace(id=uuid4(), teacher_id=user.id)
     now = datetime.now(timezone.utc)
@@ -374,3 +377,22 @@ def test_only_the_owning_teacher_sees_cohort_insights(environment, monkeypatch):
         json={"topic_id": str(uuid4())}).status_code == 403
     assert e.client.post(
         f"/api/v1/courses/{e.course.id}/question-mappings/backfill").status_code == 403
+
+
+def test_course_notes_carry_their_lecture_and_planned_class(environment):
+    e = environment
+    e.user.role = UserRole.STUDENT
+    e.note.status = NoteStatus.APPROVED
+    class_id = uuid4()
+    recorded = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
+    lecture = SimpleNamespace(id=e.note.lecture_id, title="Class 2 recording",
+                              created_at=recorded, planned_class_id=class_id)
+    planned = SimpleNamespace(id=class_id, sequence=2, title="Scalability",
+                              scheduled_on=recorded.date())
+    e.db.scalars.side_effect = [[lecture], [planned]]
+    [item] = e.client.get(f"/api/v1/notes/course/{e.course.id}").json()
+    assert item["lecture_title"] == "Class 2 recording"
+    assert item["class_sequence"] == 2
+    assert item["class_title"] == "Scalability"
+    assert item["class_date"] == "2026-12-02"
+    assert item["lecture_recorded_at"].startswith("2026-12-02")

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -79,3 +79,20 @@ class NoteResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CourseNoteResponse(NoteResponse):
+    """A note as listed for its course, with the lecture it came from.
+
+    Students find notes by lecture ("Lecture 3"), so the list carries what the
+    student page needs to number and date them: when the lecture was recorded,
+    and the planned class it was delivered for, when the teacher recorded it from
+    one. All optional: a lecture recorded outside the plan has no class.
+    """
+
+    lecture_title: str | None = None
+    lecture_recorded_at: datetime | None = None
+    class_sequence: int | None = None
+    class_title: str | None = None
+    class_date: date | None = None
+

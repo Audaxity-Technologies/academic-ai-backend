@@ -18,11 +18,10 @@ from app.models.academic_structure import AcademicGroup, AcademicTerm, AcademicY
 from app.models.course import Course, course_students
 from app.models.lecture import Lecture
 from app.models.note import Note
-from app.models.syllabus import SyllabusTopic
 from app.models.syllabus_document import SyllabusDocument
-from app.models.syllabus_mapping import SyllabusMapping
 from app.models.user import User
 from app.services.institution_scope import resolve_scope
+from app.services.teaching_dashboard_service import _coverage_by_course
 
 
 def _as_date(value: datetime | date | None) -> date | None:
@@ -125,35 +124,30 @@ def collect(db: Session, context) -> list[dict]:
 
 def _coverage(db: Session, course_ids: list[UUID],
               with_syllabus: set[UUID]) -> dict[UUID, float]:
-    """Fraction of each course's syllabus topics touched by at least one lecture.
+    """Each course's syllabus coverage, as a fraction, against its active syllabus.
+
+    The same measure the teacher sees on the course's progress page — topics of the
+    active syllabus version, each counted once at its strongest status, taught
+    counting one and partly taught a half — so a director and the teacher never
+    read two different figures for one course.
+
+    It used to count distinct topics mapped by any lecture over the topics of the
+    active version. Topics from earlier syllabus versions counted in the first and
+    not the second, so a course with a few re-uploads reported 100% coverage after
+    one lecture.
 
     Only for courses that have an active syllabus. A course without one gets no entry
     rather than a zero, because "no topics covered" and "no topic list" are different
     statements and only the first is a problem with delivery.
     """
-    if not with_syllabus:
-        return {}
     wanted = [course_id for course_id in course_ids if course_id in with_syllabus]
-
-    totals = dict(db.execute(
-        select(SyllabusDocument.course_id, func.count(SyllabusTopic.id))
-        .join(SyllabusTopic, SyllabusTopic.syllabus_document_id == SyllabusDocument.id)
-        .where(SyllabusDocument.course_id.in_(wanted),
-               SyllabusDocument.is_active.is_(True))
-        .group_by(SyllabusDocument.course_id)
-    ).all())
-
-    touched = dict(db.execute(
-        select(Lecture.course_id,
-               func.count(func.distinct(SyllabusMapping.syllabus_topic_id)))
-        .join(Lecture, Lecture.id == SyllabusMapping.lecture_id)
-        .where(Lecture.course_id.in_(wanted))
-        .group_by(Lecture.course_id)
-    ).all())
-
+    if not wanted:
+        return {}
+    report = _coverage_by_course(db, wanted)
     return {
-        course_id: min(1.0, touched.get(course_id, 0) / total)
-        for course_id, total in totals.items() if total
+        course_id: min(1.0, figures["coverage_percentage"] / 100)
+        for course_id, figures in report.items()
+        if figures["total_topics"]
     }
 
 

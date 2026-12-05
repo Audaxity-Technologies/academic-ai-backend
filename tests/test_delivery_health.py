@@ -367,3 +367,21 @@ def test_every_nudge_reason_matches_a_real_flag_code():
                   "no_lectures"}
     assert flag_codes.issubset(set(NUDGE_REASONS))
     assert "other" in NUDGE_REASONS
+
+
+def test_delivery_coverage_matches_the_teachers_weighted_figure(monkeypatch):
+    """The director's coverage is the teacher's weighted figure, as a fraction.
+
+    It used to divide topics mapped under any syllabus version by the active
+    version's topic count, so a re-uploaded syllabus read as 100% covered.
+    """
+    from uuid import uuid4
+    from app.services import delivery_repository
+
+    with_plan, without_syllabus = uuid4(), uuid4()
+    monkeypatch.setattr(
+        delivery_repository, "_coverage_by_course",
+        lambda db, ids: {with_plan: {"total_topics": 88, "coverage_percentage": 1.7}},
+    )
+    coverage = delivery_repository._coverage(None, [with_plan, without_syllabus], {with_plan})
+    assert coverage == {with_plan: 0.017}

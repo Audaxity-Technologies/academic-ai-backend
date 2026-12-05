@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database.dependencies.database import get_db
 from app.database.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.note import NoteResponse, NoteUpdate
+from app.schemas.note import CourseNoteResponse, NoteResponse, NoteUpdate
 from app.services.note_service import NoteService
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
@@ -14,7 +14,9 @@ from app.core.constants import UserRole, NoteStatus
 from fastapi.responses import FileResponse
 from pathlib import Path
 from typing import Literal
-from sqlalchemy import delete
+from sqlalchemy import delete, select
+from app.models.lecture import Lecture
+from app.models.teaching_plan import PlannedClass
 from app.models.rag_chunk import RAGChunk
 from app.ai.export.pdf_generator import generate_pdf
 from app.ai.export.html_renderer import render_html
@@ -87,7 +89,7 @@ def get_lecture_note(
 
 @router.get(
     "/course/{course_id}",
-    response_model=list[NoteResponse],
+    response_model=list[CourseNoteResponse],
 )
 def get_course_notes(
     course_id: UUID,
@@ -97,8 +99,38 @@ def get_course_notes(
     note_service = NoteService(db)
 
     CourseService(db).get_course_for_user(course_id, current_user)
-    return [note for note in note_service.get_course_notes(course_id)
-            if current_user.role == UserRole.TEACHER or note.status == NoteStatus.APPROVED]
+    notes = [note for note in note_service.get_course_notes(course_id)
+             if current_user.role == UserRole.TEACHER or note.status == NoteStatus.APPROVED]
+
+    # Each note's lecture, and the planned class it was delivered for, so the
+    # student page can list notes lecture by lecture. Two queries, not one per note.
+    lectures = {
+        lecture.id: lecture
+        for lecture in db.scalars(
+            select(Lecture).where(Lecture.id.in_([note.lecture_id for note in notes]))
+        )
+    } if notes else {}
+    class_ids = {l.planned_class_id for l in lectures.values() if l.planned_class_id}
+    classes = {
+        planned.id: planned
+        for planned in db.scalars(
+            select(PlannedClass).where(PlannedClass.id.in_(class_ids))
+        )
+    } if class_ids else {}
+
+    listed = []
+    for note in notes:
+        lecture = lectures.get(note.lecture_id)
+        planned = classes.get(lecture.planned_class_id) if lecture and lecture.planned_class_id else None
+        item = CourseNoteResponse.model_validate(note).model_copy(update={
+            "lecture_title": lecture.title if lecture else None,
+            "lecture_recorded_at": lecture.created_at if lecture else None,
+            "class_sequence": planned.sequence if planned else None,
+            "class_title": planned.title if planned else None,
+            "class_date": planned.scheduled_on if planned else None,
+        })
+        listed.append(item)
+    return listed
 
 
 @router.put(
