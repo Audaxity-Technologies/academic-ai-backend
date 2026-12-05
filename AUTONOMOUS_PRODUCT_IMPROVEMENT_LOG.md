@@ -29,7 +29,8 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 ### Backlog (highest priority first)
 1. ~~`/health` always green~~ — fixed in cycle 2.
 2. ~~No server-side duplicate-lecture guard~~ — fixed in cycle 3.
-2a. **Write-endpoint authorization not yet probed** — the tenant scan covered GET routes only. POST/PUT/PATCH/DELETE need the same check (by code review, or with requests that cannot succeed harmfully). *(security)*
+2a. ~~Write-endpoint authorization~~ — reviewed in cycle 4; one gap fixed.
+2b. **Independent courses still enrol any student by email** and the response shows the student's full name, so a self-registered teacher can confirm whether an email has an account. Needs an invite-and-accept flow (product change). *(privacy)*
 3. **Lecture processing is synchronous** — the request stays open ~100 s while notes are generated; a proxy with a 60 s limit would cut it. Needs a background job with status polling. *(reliability, larger)*
 4. **Teacher journey not yet re-walked this session** in the browser: syllabus upload → plan → class materials (PDF/PPT opened) → recording. *(verification)*
 5. **Institution journey** (dashboards, concerns) not yet walked this session. *(verification)*
@@ -59,8 +60,16 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 - **Side effect to resolve (needs your decision).** My first live check ran against a backend that had not been restarted with the new code, so it went through and created a draft lecture **"dup test"** (`73942353-4302-4e27-8a16-7098408d17df`) in DEMO-COA-PHY. Its notes are draft (students cannot see it), alignment failed and it has no coverage rows, so it does not change any figure. The coaching teacher sees it in the lecture switcher as a draft. Not deleted, because deletion needs your approval.
 - **Commit** backend `434507f`, pushed.
 
+### Cycle 4 — write-endpoint authorization review; cross-institution enrolment
+- **Review.** All 95 POST/PUT/PATCH/DELETE routes listed; each traced to its check (`get_course` teacher-owner, `owned_course`/`owned_class`, `get_document(write=True)`, `readable_note`, `resolve_target`, or a `user_id == current user` filter in the service). Courses, syllabus topics, teaching plans and classes, syllabus documents, flashcards, study goals, bookmarks, notifications, practice exams, question papers, lecture scripts, conversations and tutor are all scoped correctly.
+- **Gap found.** `CourseService.enroll_student` let any teacher enrol any student account by email, including into an institution's course from another institution, and the response revealed the account's full name.
+- **Reproduced** with a failing unit test (an institution course enrolled an outside student).
+- **Fix.** A course with an `institution_id` now accepts only active members of that institution; others get the same 404 "Student not found" as an unknown email. Independent courses are unchanged (backlog 2b).
+- **Verified live** (backend restarted first): college professor enrolling `aspirant1@demo-coaching.example` into DEMO-COL-DBMS → 404; unknown email → 404; the college's own student → 200; enrolment count 5 → 5.
+- **Commit** backend `264b835`, pushed.
+
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 532 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
+- Backend: `uv run --with pytest python -m pytest -q` → 534 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
 - Frontend: `npx tsc --noEmit` clean; `npm run build` passes. No automated frontend test suite exists.
 
 ## Known failures
@@ -68,5 +77,6 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 3 (backend `434507f`, frontend `2c5b3ca`).
-- Next task: backlog 2a — authorization review of write endpoints; then walk the teacher journey (backlog 4) in the browser.
+- Last completed: cycle 4 (backend `264b835`, frontend `2c5b3ca`).
+- Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
+- Next task: walk the teacher journey (backlog 4) in the browser, on a throwaway database for anything that generates data.
