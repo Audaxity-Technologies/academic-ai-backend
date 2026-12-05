@@ -1,10 +1,12 @@
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import UserRole
 from app.models.course import Course
+from app.models.institution import MEMBERSHIP_ACTIVE, InstitutionMembership
 from app.models.user import User
 from app.repositories.course_repository import CourseRepository
 from app.repositories.user_repository import UserRepository
@@ -143,7 +145,15 @@ class CourseService:
         course = self.get_course(course_id, teacher)
         student = self.user_repo.get_by_email(student_email)
 
-        if student is None or student.role != UserRole.STUDENT:
+        # A course that belongs to an institution only takes that institution's
+        # active members. Before this, any teacher could enrol any account on the
+        # platform by email, and learn its full name from the response. Someone from
+        # elsewhere gets the same answer as an unknown email.
+        if (
+            student is None
+            or student.role != UserRole.STUDENT
+            or not self._may_join(course, student)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Student not found",
@@ -154,6 +164,19 @@ class CourseService:
             self.db.commit()
 
         return student
+
+    def _may_join(self, course: Course, student: User) -> bool:
+        institution_id = getattr(course, "institution_id", None)
+        if institution_id is None:
+            # An independent teacher's course: unchanged, any student by email.
+            return True
+        return self.db.scalar(
+            select(InstitutionMembership.id).where(
+                InstitutionMembership.institution_id == institution_id,
+                InstitutionMembership.user_id == student.id,
+                InstitutionMembership.status == MEMBERSHIP_ACTIVE,
+            )
+        ) is not None
 
     def list_students(self, course_id: UUID, teacher: User) -> list[User]:
         if teacher.role != UserRole.TEACHER:

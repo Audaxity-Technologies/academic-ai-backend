@@ -158,3 +158,32 @@ def test_teacher_enrollment_by_email_is_idempotent():
     assert first is student
     assert second is student
     assert course.students == [student]
+
+
+def _institution_course_service(member: bool):
+    teacher = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
+    student = SimpleNamespace(id=uuid4(), role=UserRole.STUDENT, email="other@example.edu")
+    course = SimpleNamespace(id=uuid4(), teacher_id=teacher.id, students=[],
+                             institution_id=uuid4())
+    db = SimpleNamespace(commit=lambda: None,
+                         scalar=lambda _query: uuid4() if member else None)
+    service = CourseService(db=db)
+    service.repo = SimpleNamespace(get_by_id=lambda _course_id: course)
+    service.user_repo = SimpleNamespace(get_by_email=lambda _email: student)
+    return service, course, student, teacher
+
+
+def test_an_institution_course_cannot_enrol_a_student_from_elsewhere():
+    service, course, student, teacher = _institution_course_service(member=False)
+    with pytest.raises(HTTPException) as exc_info:
+        service.enroll_student(course.id, student.email, teacher)
+    # Same answer as an unknown email, so it does not reveal that the account exists.
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "Student not found"
+    assert course.students == []
+
+
+def test_an_institution_course_enrols_its_own_members():
+    service, course, student, teacher = _institution_course_service(member=True)
+    assert service.enroll_student(course.id, student.email, teacher) is student
+    assert course.students == [student]
