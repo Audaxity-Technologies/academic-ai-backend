@@ -332,7 +332,7 @@ def recommendations(db, user, course_ids, thresholds, now, today) -> list[dict]:
     if not course_ids:
         return [{
             "kind": "enrol", "title": "You are not in any course yet",
-            "reason": "Minutes works from the courses you are enrolled in.",
+            "reason": "Audaxity works from the courses you are enrolled in.",
             "link": links.courses(), "priority": 1.0,
         }]
     items = []
