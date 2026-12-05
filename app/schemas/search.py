@@ -10,6 +10,8 @@ class RAGSource(BaseModel):
     source_type: str
     lecture_id: UUID | None = None
     score: float
+    section: str | None = None
+    lecture_title: str | None = None
 
 
 class RAGResponse(BaseModel):

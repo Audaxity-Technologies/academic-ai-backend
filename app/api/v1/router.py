@@ -37,6 +37,7 @@ from app.api.v1.revision import router as revision_router
 from app.api.v1.student_home import router as student_home_router
 from app.api.v1.institutions.router import router as institutions_router
 from app.api.v1.teaching import router as teaching_router
+from app.api.v1.tutor import router as tutor_router
 
 api_router = APIRouter(
     prefix="/api/v1",
@@ -89,3 +90,4 @@ api_router.include_router(student_home_router)
 
 # The teacher-facing planner: dashboard, teaching plan, class workspace, material.
 api_router.include_router(teaching_router)
+api_router.include_router(tutor_router)

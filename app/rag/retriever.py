@@ -63,6 +63,7 @@ def vector_search(
     query: str,
     course_id,
     limit: int = 10,
+    lecture_id=None,
 ) -> list[tuple]:
 
     query_embedding = embed_query(query)
@@ -71,7 +72,7 @@ def vector_search(
         query_embedding
     )
 
-    rows = db.execute(
+    stmt = (
         select(
             RAGChunk,
             distance.label("distance"),
@@ -81,9 +82,10 @@ def vector_search(
             RAGChunk.course_id == course_id,
             Note.status == NoteStatus.APPROVED,
         )
-        .order_by(distance)
-        .limit(limit)
-    ).all()
+    )
+    if lecture_id is not None:
+        stmt = stmt.where(RAGChunk.lecture_id == lecture_id)
+    rows = db.execute(stmt.order_by(distance).limit(limit)).all()
 
     return rows
 
@@ -93,6 +95,7 @@ def bm25_search(
     query: str,
     course_id,
     limit: int = 10,
+    lecture_id=None,
 ) -> list[RAGChunk]:
 
     chunks, bm25 = _get_bm25_index(course_id)
@@ -105,7 +108,11 @@ def bm25_search(
     scores = bm25.get_scores(query_tokens)
 
     ranked = sorted(
-        zip(chunks, scores),
+        (
+            (chunk, score)
+            for chunk, score in zip(chunks, scores)
+            if lecture_id is None or chunk.lecture_id == lecture_id
+        ),
         key=lambda x: x[1],
         reverse=True,
     )
@@ -122,6 +129,7 @@ def hybrid_search(
     course_id,
     candidate_limit: int = 10,
     final_limit: int = 5,
+    lecture_id=None,
 ) -> list[RAGChunk]:
 
     # Use vector search first (faster, no cache needed)
@@ -130,6 +138,7 @@ def hybrid_search(
         query=query,
         course_id=course_id,
         limit=candidate_limit,
+        lecture_id=lecture_id,
     )
 
     if not vector_rows:
@@ -139,6 +148,7 @@ def hybrid_search(
             query=query,
             course_id=course_id,
             limit=final_limit,
+            lecture_id=lecture_id,
         )
 
     # Use BM25 only if we have enough vector results
@@ -147,6 +157,7 @@ def hybrid_search(
         query=query,
         course_id=course_id,
         limit=candidate_limit,
+        lecture_id=lecture_id,
     )
 
     scores = defaultdict(float)

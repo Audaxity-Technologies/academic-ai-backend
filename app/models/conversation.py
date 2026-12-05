@@ -33,6 +33,14 @@ class ConversationThread(Base):
         index=True,
     )
 
+    # The lecture being studied when the conversation started; NULL = whole course.
+    lecture_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lectures.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+
     title: Mapped[str | None] = mapped_column(
         String(255),
     )
@@ -89,6 +97,13 @@ class ConversationMessage(Base):
     )
 
     citations: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+    )
+
+    # Tutor metadata: input mode, selected passage, grounded flag, general
+    # explanation, follow-ups. Transcripts only; audio is never stored.
+    details: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB,
         nullable=True,
     )

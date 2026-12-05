@@ -19,6 +19,7 @@ class ConversationThreadResponse(BaseModel):
     id: UUID
     user_id: UUID
     course_id: UUID | None
+    lecture_id: UUID | None = None
     title: str | None
     created_at: datetime
     updated_at: datetime
@@ -38,6 +39,7 @@ class ConversationMessageResponse(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     citations: list[RAGSource] | None
+    details: dict | None = None
     created_at: datetime
 
 
