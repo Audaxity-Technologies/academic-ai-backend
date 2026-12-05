@@ -4,7 +4,7 @@ Read this first, then `AUTONOMOUS_PRODUCT_IMPROVEMENT_LOG.md` (same folder) for 
 
 ## Where things stand
 - **Branch:** `improve/autonomous-pass` in both repos, pushed to `origin`. Local `main` also holds the checkpoint commits but `origin/main` does not: pushing to `main` was refused by the session's permission guard. Merge the branch into `main` once reviewed.
-- **Backend head:** see `git log -1` on the branch (last cycle commit `434507f`, then a docs commit for these files).
+- **Backend head:** see `git log -1` on the branch (last cycle commit `264b835`, then a docs commit for these files).
 - **Frontend head:** `2c5b3ca`.
 - **Uncommitted by design:** `academic-ai-backend/AUDAXITY_LECTURE_AUDIO_TEST.md` (never commit it).
 - **Decided:** the accidental draft lecture "dup test" (`73942353-…`, DEMO-COA-PHY) stays; do not delete it.
