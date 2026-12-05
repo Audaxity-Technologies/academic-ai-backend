@@ -1,4 +1,6 @@
 
+from contextlib import ExitStack
+import hashlib
 from pathlib import Path
 import uuid
 from uuid import UUID, uuid4
@@ -19,6 +21,7 @@ from app.schemas.lecture import LectureResponse
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
+from app.services.lecture_submissions import claim, fingerprint, reject_saved_transcript
 from app.core.constants import UserRole, NoteStatus
 
 from app.ai.pipeline.lecture_pipeline import process_lecture
@@ -112,17 +115,22 @@ def upload_lecture(
     file_path = UPLOAD_DIR / unique_filename
     lecture_service = LectureService(db)
     lecture = None
+    guard = ExitStack()
+    digest = hashlib.sha256()
 
     try:
         size = 0
         with file_path.open("wb") as buffer:
             while chunk := file.file.read(1024 * 1024):
                 size += len(chunk)
+                digest.update(chunk)
                 if size > 250 * 1024 * 1024:
                     raise HTTPException(status_code=413, detail="Audio must be smaller than 250 MB")
                 buffer.write(chunk)
         if size == 0:
             raise HTTPException(status_code=422, detail="The audio file is empty")
+        # The same recording uploaded twice at once (double click) is processed once.
+        guard.enter_context(claim(course_id, digest.hexdigest()))
 
         lecture_title = title or Path(safe_filename).stem
 
@@ -186,10 +194,15 @@ def upload_lecture(
                 db.commit()
             except Exception:
                 db.rollback()
+        else:
+            # Refused before a lecture existed (empty, too large, duplicate): the
+            # file written by this request is not referenced by anything.
+            file_path.unlink(missing_ok=True)
 
         raise
 
     finally:
+        guard.close()
         file.file.close()
 
 
@@ -212,6 +225,14 @@ def process_transcript(
     linked_class = checked_planned_class(db, request.course_id, request.planned_class_id)
     if not request.transcript.strip():
         raise HTTPException(status_code=422, detail="Transcript cannot be blank")
+    # A double click or a retry after a client timeout must not create a second
+    # copy of the same lecture.
+    reject_saved_transcript(db, request.course_id, request.transcript)
+    with claim(request.course_id, fingerprint(request.transcript)):
+        return _generate_transcript_lecture(request, background_tasks, db, linked_class)
+
+
+def _generate_transcript_lecture(request, background_tasks, db, linked_class):
     safe_filename = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(request.filename).stem)[:120] or "transcript"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid4().hex
 

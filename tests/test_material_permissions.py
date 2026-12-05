@@ -35,6 +35,8 @@ def environment(monkeypatch, tmp_path):
     # The course notes list looks up each note's lecture and planned class;
     # none are stored here, as for a lecture recorded outside the plan.
     db.scalars.return_value = []
+    # No lecture with the same transcript is stored (duplicate check).
+    db.scalar.return_value = None
     user = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
     course = SimpleNamespace(id=uuid4(), teacher_id=user.id)
     now = datetime.now(timezone.utc)
@@ -396,3 +398,64 @@ def test_course_notes_carry_their_lecture_and_planned_class(environment):
     assert item["class_title"] == "Scalability"
     assert item["class_date"] == "2026-12-02"
     assert item["lecture_recorded_at"].startswith("2026-12-02")
+
+
+def _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=None):
+    debug, output = tmp_path / "debug_outputs", tmp_path / "outputs"
+    debug.mkdir(exist_ok=True); output.mkdir(exist_ok=True)
+    monkeypatch.setattr(lectures, "DEBUG_DIR", debug)
+    monkeypatch.setattr(lectures, "OUTPUT_DIR", output)
+    monkeypatch.setattr(lectures, "generate_notes_from_transcript", notes or (lambda *args: e.content))
+    monkeypatch.setattr(lectures, "generate_pdf", lambda *args: None)
+    monkeypatch.setattr(lectures, "render_html", lambda *args: None)
+    monkeypatch.setattr(lectures, "run_lecture_alignment", lambda lecture_id: None)
+    service = Mock()
+    service.create_lecture.return_value = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(lectures, "LectureService", lambda db: service)
+    return service
+
+
+def test_a_transcript_already_in_the_course_is_not_processed_again(environment, monkeypatch, tmp_path):
+    e = environment
+    generate = Mock(return_value=e.content)
+    service = _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=generate)
+    e.db.scalar.return_value = "Transactions"  # an existing lecture's title
+    response = e.client.post("/api/v1/lectures/transcript", json={"course_id": str(e.course.id), "transcript": "A transaction is a unit of work."})
+    assert response.status_code == 409
+    assert '"Transactions"' in response.json()["detail"]
+    generate.assert_not_called()
+    service.create_lecture.assert_not_called()
+
+
+def test_the_same_transcript_submitted_twice_at_once_is_processed_once(environment, monkeypatch, tmp_path):
+    import threading
+    e = environment
+    started, release = threading.Event(), threading.Event()
+    def slow_notes(*args):
+        started.set()
+        release.wait(5)
+        return e.content
+    service = _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=slow_notes)
+    body = {"course_id": str(e.course.id), "transcript": "A transaction is a unit of work."}
+    first = {}
+    worker = threading.Thread(target=lambda: first.setdefault("r", e.client.post("/api/v1/lectures/transcript", json=body)))
+    worker.start()
+    assert started.wait(5)
+    second = e.client.post("/api/v1/lectures/transcript", json=body)
+    release.set(); worker.join(5)
+    assert second.status_code == 409
+    assert "already being processed" in second.json()["detail"]
+    assert first["r"].status_code == 200
+    assert service.create_lecture.call_count == 1
+    # Once the first run finishes, the claim is released.
+    from app.services import lecture_submissions
+    assert not lecture_submissions._in_flight
+
+
+def test_a_refused_upload_leaves_no_file_behind(environment, monkeypatch, tmp_path):
+    e = environment
+    folder = tmp_path / "uploads"; folder.mkdir()
+    monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+    response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id)}, files={"file": ("lecture.wav", b"", "audio/wav")})
+    assert response.status_code == 422
+    assert list(folder.iterdir()) == []
