@@ -24,6 +24,7 @@ from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -50,6 +51,7 @@ from app.models.institution import (  # noqa: E402
     InstitutionSettings,
 )
 from app.models.user import User  # noqa: E402
+from seed_demo_lectures import seed_lectures  # noqa: E402
 
 DEMO_TAG = "Demo"
 # Local development credentials only. Change before deploying anywhere.
@@ -300,6 +302,8 @@ def main() -> None:
         coaching = seed_coaching(db)
         college = seed_college(db)
         db.commit()
+        lectures = seed_lectures(db, coaching["course"])
+        db.commit()
 
         print("Minutes demonstration data is ready.")
         print(f"All demo accounts use the password: {DEMO_PASSWORD}")
@@ -317,6 +321,8 @@ def main() -> None:
             print(f"  course         : {seeded['course'].code} "
                   f"({seeded['course'].id})")
             print()
+        print("Coaching demo lectures:")
+        print("\n".join(lectures))
 
 
 if __name__ == "__main__":

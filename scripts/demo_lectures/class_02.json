@@ -1,0 +1,954 @@
+{
+  "class_sequence": 2,
+  "class_title": "Scalability & NoSQL Motivation",
+  "lecture_title": "Scalability and the Motivation for NoSQL",
+  "transcript": "Good morning everyone. Last class we looked at the relational revolution and the three design limitations of relational systems: schema rigidity, expensive joins at scale, and the normalization trade-off. Today we ask the obvious next question: what happens when an application outgrows those limits? Today's topics are schema evolution, horizontal scalability, and the motivations for what people call NoSQL, which today we read as \"not only SQL\".\n\nLet's start with schema evolution. In a relational database the schema is declared up front. Every row in a table has the same columns, with the same types. That is wonderful for consistency, but think about a real product. Suppose you run an e-commerce site and the product team wants to add a \"sustainability rating\" to every product, and next month a \"video URL\", and the month after that, different attributes for electronics and for clothing. In a relational table each change is an ALTER TABLE. On a table with a few hundred rows that is instant. On a table with two hundred million rows, adding a column with a default value can rewrite the whole table, take locks, and needs a planned migration window. Write that down: schema evolution means the shape of the data changes over time, and in a fixed-schema system every change is an operational event.\n\nTeams work around this in several ways. Some add nullable columns everywhere, which leaves tables that are mostly empty. Some use an entity-attribute-value table, where each attribute becomes a row; that is flexible but querying it becomes painful, and you lose type checking. Some store a JSON blob in a text column. Every one of these workarounds is a sign that the data is semi-structured: records of the same kind do not all have the same fields. NoSQL document databases accept that directly: each record carries its own structure, so a new field is simply written by the application. The schema has not disappeared; it has moved from the database into the application code. That is the trade-off, and it is important for the exam: schemaless does not mean no schema, it means schema-on-read instead of schema-on-write.\n\nSecond topic: horizontal scalability. There are two ways to handle more load. Vertical scaling, or scaling up, means buying a bigger machine: more CPU cores, more memory, faster disks. It is simple because the software does not change. But it has a ceiling: there is a largest server you can buy, the price grows much faster than the capacity, and a single machine is a single point of failure. Horizontal scaling, or scaling out, means adding more ordinary machines and spreading the data and the work across them. It has no hard ceiling, commodity hardware is cheap, and losing one machine need not take the system down.\n\nWhy is horizontal scaling hard for relational databases? Because relational systems were designed around one machine. A join between two tables is cheap when both tables are on the same disk. When the tables are split across ten servers, a join may have to ship rows across the network, and the network is thousands of times slower than memory. Transactions that touch rows on several servers need coordination protocols like two-phase commit, which add latency and fail badly when a server is slow. So the very features that make relational databases pleasant, joins and multi-row transactions, are the features that make them hard to distribute. Splitting a table across machines is called sharding or partitioning: for example customers A to M on one server and N to Z on another. Relational databases can be sharded, but usually the application has to know about the shards, and cross-shard queries become the developer's problem.\n\nThis brings us to the third topic: the motivations for NoSQL. Around 2005 to 2010, companies like Google, Amazon and Facebook hit these limits first. Google published the Bigtable paper, Amazon published the Dynamo paper, and those ideas grew into open source systems like Cassandra, HBase, MongoDB and Redis. The motivations were consistent. One: scale, meaning data and traffic too large for one machine. Two: flexible schemas for semi-structured and fast-changing data. Three: availability, meaning the site must keep accepting writes even when machines or data centres fail. Four: developer productivity, storing data in a shape close to the objects in the code, which reduces the impedance mismatch we discussed last class. Five: cost, running on many cheap servers or in the cloud rather than one expensive box.\n\nA common misconception is that NoSQL replaced SQL. It did not. NoSQL systems usually give up something to get these benefits: often joins, often multi-record transactions, sometimes strong consistency. Relational databases remain the right choice for many workloads, especially where correctness of transactions matters, like banking. This is why the term is now read as \"not only SQL\": modern systems are often polyglot, using a relational database for orders and payments, a key-value store for sessions and caching, and a document store for a product catalogue.\n\nTo summarise: schema evolution is expensive in fixed-schema systems, and NoSQL moves the schema into the application. Horizontal scaling adds machines instead of buying bigger ones, and it conflicts with joins and distributed transactions. NoSQL arose from the need for scale, flexibility, availability, productivity and lower cost, by trading away some relational guarantees. Next class we will make that trade-off precise with the CAP theorem and the contrast between ACID and BASE. Before then, think about one application you use daily and ask: would it rather be always available, or always perfectly consistent?\n",
+  "note_title": "Overcoming Relational Limits: Schema Evolution, Horizontal Scalability, and the Rise of NoSQL",
+  "note_content": {
+    "title": "Overcoming Relational Limits: Schema Evolution, Horizontal Scalability, and the Rise of NoSQL",
+    "summary": "This lecture explores how modern data-intensive applications handle the foundational limits of relational database management systems: rigid schemas, distributed join bottlenecks, and normalization trade-offs. It covers schema evolution and the structural friction of executing schema migrations on massive tables, contrasting fixed-schema relational approaches with schema-on-read document models. The discussion contrasts vertical and horizontal scaling, unpacking why relational mechanisms like cross-table joins and multi-row distributed transactions severely hinder horizontal distribution. Finally, it analyzes the five historical motivations behind the emergence of NoSQL systems and highlights the contemporary industry paradigm of polyglot persistence.",
+    "sections": [
+      {
+        "diagram": {
+          "type": "none",
+          "mermaid_code": null
+        },
+        "heading": "Schema Evolution and the Shift to Schema-on-Read",
+        "examples": [
+          {
+            "description": "E-Commerce Product Catalog Evolution",
+            "illustration": "An e-commerce engineering team managing a product catalog is asked by the business to add a 'sustainability rating' attribute, followed a month later by a 'video URL' attribute, and subsequently distinct attributes for electronics versus clothing items. In a relational table with 200 million rows, each modification requires an ALTER TABLE statement with default values, which risks acquiring exclusive table locks, rewriting hundreds of gigabytes of physical storage, and demanding maintenance windows. In a document-oriented database, the application simply begins writing documents containing these new attributes without modifying the underlying database definitions."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Schema Evolution",
+            "definition": "The inevitable change in the structural shape, attributes, and constraints of data over the lifecycle of an application."
+          },
+          {
+            "term": "Schema-on-Write",
+            "definition": "A database model where the structure and data types are strictly defined and validated by the database engine before data is inserted or modified (e.g., standard relational tables)."
+          },
+          {
+            "term": "Schema-on-Read",
+            "definition": "A database model where the data engine stores records without enforcing a centralized schema, leaving the parsing, validation, and structural interpretation to the application layer when reading data."
+          },
+          {
+            "term": "Semi-Structured Data",
+            "definition": "Data that does not conform to a rigid, uniform schema across all records of the same entity type, but still contains internal tags, keys, or structural markers."
+          }
+        ],
+        "explanation": "In a classical relational database, the schema is strictly enforced upfront on write: every row inside a specific table must strictly adhere to the exact same columns and data types. While this guarantees structural consistency, real-world software applications experience continuous requirement changes, causing the data's structure—its schema—to evolve over time. When an application table holds hundreds of millions of records, executing an ALTER TABLE command to add columns or modify constraints becomes a hazardous operational event. Such operations can lock the entire table, rewrite the physical data on disk, and mandate scheduled downtime windows.\n\nTo circumvent these operational roadblocks within relational boundaries, engineering teams historically implemented several workarounds. These include scattering nullable columns across tables (resulting in sparse, mostly empty storage), using Entity-Attribute-Value (EAV) patterns (which destroy type safety and make querying cumbersome), or embedding arbitrary JSON strings inside text fields. Each of these patches signals that the underlying domain data is inherently semi-structured, meaning instances of the same entity type do not uniformly share the same attributes. Modern NoSQL document databases embrace semi-structured data natively by allowing each document to store its own structure. In this architecture, the schema does not vanish; rather, responsibility for the schema shifts from write-time database enforcement to read-time application code enforcement (schema-on-read).",
+        "instructor_emphasis": [
+          "Schema evolution means the shape of the data changes over time, and in a fixed-schema system, every change is a major operational event.",
+          "EXAM RELEVANT: Schemaless does NOT mean there is no schema; it means the system relies on schema-on-read instead of schema-on-write, moving structural responsibility into the application code."
+        ],
+        "common_misconceptions": [
+          "Assuming that 'schemaless' NoSQL systems mean data has no schema at all. In reality, schema still exists, but it is defined and maintained in the application software rather than enforced by the database engine."
+        ]
+      },
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "flowchart TD\n    Start[System Faces Increased Workload] --> Strategy{Scaling Strategy}\n    Strategy -->|Vertical Scaling / Scale Up| Vert[Add CPU, RAM, and Disk to Single Server]\n    Strategy -->|Horizontal Scaling / Scale Out| Horiz[Partition and Distribute Data Across Nodes]\n    Vert --> VertLimits[Hits Hardware Ceiling, Exponential Costs, Single Point of Failure]\n    Horiz --> ShardingIssue{Query Scope}\n    ShardingIssue -->|Local Shard Query| LocalFast[Fast Execution on Single Node]\n    ShardingIssue -->|Cross-Shard Join or Multi-Row Tx| DistSlow[Requires Network Row Shipping & Two-Phase Commit Coordination]"
+        },
+        "heading": "Scalability Paradigms: Vertical vs. Horizontal Scaling and Relational Limits",
+        "examples": [
+          {
+            "description": "Alphabetical Customer Sharding",
+            "illustration": "A relational database partitions its customer base across servers to scale capacity, placing customer records A through M on Server 1 and N through Z on Server 2. While queries restricted to a single customer name execute locally, any query requiring an aggregate, cross-table join, or multi-row transaction spanning customers from both partitions forces the application to handle distributed network coordination, turning data retrieval into a developer-managed distributed systems challenge."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Vertical Scaling (Scale Up)",
+            "definition": "The practice of increasing the computational power, memory, or storage capacity of a single physical or virtual server."
+          },
+          {
+            "term": "Horizontal Scaling (Scale Out)",
+            "definition": "The practice of adding more discrete computing nodes to a system and distributing data and processing loads across them."
+          },
+          {
+            "term": "Sharding (Partitioning)",
+            "definition": "The architectural technique of breaking a database table into smaller subsets distributed across multiple independent database servers."
+          },
+          {
+            "term": "Two-Phase Commit (2PC)",
+            "definition": "A distributed consensus protocol that coordinates all participating nodes in a distributed transaction to either commit or abort together, introducing significant latency overhead."
+          }
+        ],
+        "explanation": "System growth necessitates scaling strategies to cope with increasing read and write traffic. Vertical scaling, or scaling up, involves upgrading a single server with more processing cores, higher RAM capacity, and faster storage arrays. While conceptually simple because it requires no architectural software redesign, vertical scaling has clear physical ceilings: there is an absolute limit to the size of hardware available, the cost curve accelerates exponentially relative to performance gains, and the entire system remains vulnerable to a single point of failure.\n\nConversely, horizontal scaling, or scaling out, distributes datasets and operational workloads across an array of independent commodity servers. This approach has no theoretical ceiling and avoids single-point-of-failure vulnerabilities. However, traditional relational databases encounter severe friction when distributed horizontally. Relational engines were fundamentally engineered under the assumption of a single shared machine, where joins between tables execute rapidly in local RAM or disk controllers. When tables are split across multiple distributed servers (sharded or partitioned, such as partitioning customers alphabetically), computing a join requires transmitting large datasets over physical computer networks, which are orders of magnitude slower than bus speeds. Furthermore, ensuring relational ACID properties across nodes requires distributed coordination protocols like two-phase commit (2PC), which introduces high latency and stalls when individual servers experience network hiccups or slow down.",
+        "instructor_emphasis": [
+          "The very features that make relational databases pleasant to use—namely cheap joins and multi-row ACID transactions—are the exact features that make them exceptionally difficult to distribute horizontally.",
+          "Network transmission is thousands of times slower than accessing local memory."
+        ],
+        "common_misconceptions": [
+          "Believing horizontal scaling is just an infrastructure switch that can be enabled on traditional relational databases without impacting query mechanics or architectural design."
+        ]
+      },
+      {
+        "diagram": {
+          "type": "mindmap",
+          "mermaid_code": "mindmap\n  root((NoSQL Motivations))\n    Scale\n      Massive data volumes\n      High traffic throughput\n      Overcoming single server limits\n    Flexibility\n      Semi-structured attributes\n      Rapid schema evolution\n    Availability\n      Continuous write acceptance\n      Fault tolerance over node failure\n    Developer Productivity\n      Aligns with object data models\n      Reduces impedance mismatch\n    Cost Efficiency\n      Commodity hardware\n      Elastic cloud instances"
+        },
+        "heading": "The Genesis of NoSQL and the Reality of Polyglot Persistence",
+        "examples": [
+          {
+            "description": "Polyglot Persistence in Modern Enterprise Architectures",
+            "illustration": "A single web platform deploys distinct database technologies concurrently: a relational database (e.g., PostgreSQL) manages financial transactions, billing, and orders where ACID guarantees are mandatory; an in-memory key-value store (e.g., Redis) manages user sessions and fast caching; and a document database (e.g., MongoDB) stores the flexible, semi-structured product catalog."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "NoSQL (Not Only SQL)",
+            "definition": "A broad class of database management systems designed for horizontal scalability, flexible data structures, and high availability, which trade away select relational features such as joins and distributed ACID guarantees."
+          },
+          {
+            "term": "Polyglot Persistence",
+            "definition": "The architectural practice of using different database engines within a single system, selecting each engine to handle the specific storage and query needs of distinct domain components."
+          },
+          {
+            "term": "Impedance Mismatch",
+            "definition": "The conceptual and technical friction occurring between object-oriented programming models and the tabular, normalized format of relational databases."
+          }
+        ],
+        "explanation": "Between 2005 and 2010, hyper-scale web companies such as Google, Amazon, and Facebook were the first to encounter the absolute operational ceilings of single-node relational databases. Google's publication of the Bigtable paper and Amazon's Dynamo paper served as the intellectual foundation for modern distributed data systems, inspiring open-source implementations such as Apache Cassandra, Apache HBase, MongoDB, and Redis. These platforms, broadly categorized as NoSQL ('Not Only SQL'), were motivated by five explicit requirements: massive horizontal scale exceeding single-machine capacity, flexible schema handling for semi-structured data, high continuous availability allowing writes despite node failures, improved developer productivity by directly storing data models that mirror code objects (alleviating object-relational impedance mismatch), and cost efficiency achieved by leveraging commodity hardware instead of proprietary high-end mainframes.\n\nHowever, NoSQL systems do not represent a universal replacement for relational databases. To achieve horizontal scalability and uninterrupted availability, NoSQL architectures deliberately sacrifice specific relational guarantees: they typically omit relational joins, discard multi-record distributed ACID transactions, and trade immediate strong consistency for eventual consistency. As a result, relational databases remain the gold standard for workloads where transactional correctness and data integrity are non-negotiable, such as financial ledger and banking systems. Modern architecture therefore embraces polyglot persistence, wherein an organization deploys multiple heterogeneous database engines, each selected to serve the workload best suited to its inherent trade-offs.",
+        "instructor_emphasis": [
+          "NoSQL did not replace SQL. The term must be understood as 'Not Only SQL'.",
+          "NoSQL systems obtain their benefits through deliberate trade-offs: often sacrificing joins, multi-record transactions, and immediate strong consistency."
+        ],
+        "common_misconceptions": [
+          "Assuming that NoSQL is inherently superior to relational databases or that relational databases are obsolete. Relational databases remain the primary and correct tool for transactionally critical systems like financial applications."
+        ]
+      }
+    ],
+    "revision_summary": "Schema evolution represents the inevitable change of data shapes over time, turning ALTER TABLE operations on massive relational tables into risky, lock-heavy operational events and prompting the use of schema-on-read document stores. While vertical scaling upgrades single-box hardware to its physical and economic limits, horizontal scaling distributes load across commodity machines but breaks down in relational systems due to the high network cost of distributed joins and two-phase commit transaction coordination. NoSQL emerged out of requirements for massive scale, dynamic schema flexibility, continuous availability, developer productivity, and cost reduction. Rather than replacing relational engines, modern architectures embrace polyglot persistence, assigning relational systems to transactional workloads and NoSQL systems to workloads demanding horizontal scale and flexibility.",
+    "learning_objectives": [
+      "Explain the concept of schema evolution and evaluate the operational costs of modifying fixed relational schemas at scale.",
+      "Compare workarounds for semi-structured data in relational databases (nullable columns, EAV tables, JSON columns) with native schema-on-read NoSQL document designs.",
+      "Contrast vertical scaling (scaling up) with horizontal scaling (scaling out) in terms of hardware costs, scalability ceilings, and resilience.",
+      "Analyze why relational joins and multi-row transactions introduce severe latency and coordination bottlenecks in horizontally partitioned (sharded) systems.",
+      "Identify the five core motivations for the development of NoSQL systems and articulate how modern applications employ polyglot persistence."
+    ],
+    "questions_and_answers": [
+      {
+        "answer": "When an application exceeds relational design limits, executing schema modifications on massive tables causes severe operational friction (such as locks and prolonged migration windows), and horizontal scaling becomes bottlenecked by cross-server joins and complex distributed transaction protocols. Consequently, systems must either rely on workarounds or transition to NoSQL and polyglot architectures that trade certain relational guarantees for distributed scalability and flexible data structures.",
+        "question": "What happens when an application outgrows the design limits of a relational database?"
+      },
+      {
+        "answer": "Relational databases were architected around single-machine assumptions where memory access and local joins are extremely fast. In a horizontally distributed environment where tables are partitioned across multiple servers, performing joins requires transferring large volumes of data over comparatively slow networks, and executing multi-row ACID transactions requires coordination protocols like two-phase commit, which introduce massive latency and fail easily when nodes stall.",
+        "question": "Why is horizontal scaling difficult to implement effectively in relational databases?"
+      }
+    ]
+  },
+  "syllabus_mappings": [
+    {
+      "topic_title": "The Relational Database Revolution with SQL",
+      "status": "mentioned",
+      "confidence": 0.98,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Last class we looked at the relational revolution",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 23
+        },
+        {
+          "text": "Relational databases remain the right choice for many workloads, especially where correctness of transactions matters, like banking",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4717
+        }
+      ]
+    },
+    {
+      "topic_title": "Design Limitations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Impedance Mismatch",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Schema Evolution",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Let's start with schema evolution. In a relational database the schema is declared up front.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 450
+        },
+        {
+          "text": "The schema has not disappeared; it has moved from the database into the application code. That is the trade-off, and it is important for the exam: schemaless does not mean no schema, it means schema-on-read instead of schema-on-write.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1900
+        }
+      ]
+    },
+    {
+      "topic_title": "Horizontal Scalability",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Motivations for Not Just/No SQL (NoSQL) Databases",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Today's topics are schema evolution, horizontal scalability, and the motivations for what people call NoSQL",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 301
+        },
+        {
+          "text": "NoSQL document databases accept that directly: each record carries its own structure, so a new field is simply written by the application.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1761
+        },
+        {
+          "text": "NoSQL arose from the need for scale, flexibility, availability, productivity and lower cost, by trading away some relational guarantees.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5321
+        }
+      ]
+    },
+    {
+      "topic_title": "Data Management with Distributed Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "SQL Versus NoSQL Databases",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": true,
+      "evidence": [
+        {
+          "text": "Why is horizontal scaling hard for relational databases? Because relational systems were designed around one machine.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2760
+        }
+      ]
+    },
+    {
+      "topic_title": "The CAP Theorem",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "ACID and BASE",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Eventual Consistency",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of NoSQL Databases",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "using a relational database for orders and payments, a key-value store for sessions and caching, and a document store for a product catalogue",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4937
+        }
+      ]
+    },
+    {
+      "topic_title": "From Arrays to Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Essential Features of Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Characteristics of values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modeling Terms for Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Key Architecture and Implementation terms",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "key-value store for sessions and caching, and a document store for a product catalogue",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4992
+        }
+      ]
+    },
+    {
+      "topic_title": "Designing Structured Values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limitations of Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Design Patterns for Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Redis database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Case Study: Key-Value Databases for Mobile Application Configuration",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Document Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Mongo DB",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Collections",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Basic operations on collections (CRUD)",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Find operation",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Sorting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limiting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Aggregate operations: Aggregation pipeline",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Combining aggregate operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Partitions",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Vertical Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Partitioning or Sharding",
+      "status": "partially_covered",
+      "confidence": 0.85,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "adding more ordinary machines and spreading the data and the work across them",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2573
+        }
+      ]
+    },
+    {
+      "topic_title": "Separating Data with Shard Keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributing Data with a Partitioning Algorithm",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modelling and Query Processing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "De-Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Query Processor",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributed Consistency",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "would it rather be always available, or always perfectly consistent",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5630
+        }
+      ]
+    },
+    {
+      "topic_title": "Joins",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Google Big Table",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Differences and Similarities to Key-Value and Document Databases",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "key-value store for sessions and caching, and a document store for a product catalogue",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4992
+        }
+      ]
+    },
+    {
+      "topic_title": "Architectures Used in Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cassandra Architecture: Peer-to-Peer",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Commit Log",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Bloom Filter",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency Level",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "sometimes strong consistency",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4687
+        }
+      ]
+    },
+    {
+      "topic_title": "Processes and Protocols",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Anti-Entropy",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Gossip Protocol",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Hinted Handoff",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Handling of deletion",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "When to Use Column Family",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Family Database Terminology – Key space",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Row Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Families – Cassandra",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CQL Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary Key and Clustering Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CRUD operations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cluster",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partition",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency levels",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "sometimes strong consistency",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4687
+        }
+      ]
+    },
+    {
+      "topic_title": "Guidelines for Designing Tables",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary and Secondary Index",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Graph Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "What Is a Graph?",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graphs and Network Modeling",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Advantages of Graph Database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Elements of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operations on Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of Graphs and Nodes",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graph Design",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Neo4J",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cypher Query Language: Creating, Removing and Querying Nodes and Relations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    }
+  ]
+}

@@ -1,0 +1,1095 @@
+{
+  "class_sequence": 5,
+  "class_title": "Key‑Value Foundations",
+  "lecture_title": "Key-Value Database Foundations",
+  "transcript": "Hello everyone. Over the last few classes we built the case for NoSQL and met its four families. From today we study each family properly, starting with the simplest: key-value databases. Four topics today: from arrays to key-value databases, the essential features of key-value databases, the properties of keys, and the characteristics of values.\n\nLet's start from something you already know: an array. An array maps an integer index to a value. Index zero holds one value, index one another. Lookup by index is constant time, which is why arrays are so fast. But arrays have two restrictions: the index must be an integer, and usually the values must all be of one type. Now relax the first restriction: let the index be a string, like \"user:1024\" or \"cart:asha\". That is an associative array, also called a dictionary, a map or a hash table. A hash function turns the key into a position, so lookup is still close to constant time. Now relax the second restriction: let each value be anything, a number, a string, a JSON object, an image. Then make the structure persistent, so it survives restarts, and make it shared across a network so many applications can use it. Then spread it over many servers. That is a key-value database. Write that down: a key-value database is a persistent, shared, distributed associative array.\n\nSecond topic: the essential features of key-value databases. There are three that the textbook emphasises: simplicity, speed and scalability.\n\nSimplicity. The data model is just keys and values, and the interface is small: put a value for a key, get the value for a key, delete a key. There are no tables to design, no joins, no query planner. A developer can learn the API in an afternoon. The database also does not care about the structure of the value, so the application can change what it stores without any schema migration.\n\nSpeed. Because a lookup is a direct hash to a location, reads and writes are very fast. Many key-value stores keep data in memory, writing to disk in the background, so responses take well under a millisecond. Redis is the classic example. That speed is why key-value stores sit in front of slower databases as caches.\n\nScalability. Since every operation names exactly one key, data can be partitioned by hashing the key, and each server is responsible for a range of hash values. Adding servers means reassigning ranges. A technique called consistent hashing makes this cheap: when a server is added or removed, only a small fraction of keys move, instead of almost all of them. Keys are also replicated to several servers for availability, which brings back the consistency choices we studied: many key-value stores are AP systems with eventual consistency, often tunable.\n\nThird topic: properties of keys. Keys are how you find everything, so designing them is the main modelling decision. A key must be unique within its namespace, sometimes called a bucket or a keyspace. Keys should be meaningful and predictable, so that the application can construct them without searching. A common convention is to join parts with a separator: entity type, identifier, and attribute, for example \"customer:1024:name\" or \"order:5531:status\". Keys should not be too long, because they are stored with every value and kept in memory indexes. And because most key-value stores cannot search inside values, any question you want to answer quickly must be answerable from a key. If you need all orders for a customer, you might keep a key \"customer:1024:orders\" whose value is a list of order IDs. This is the key-value equivalent of an index, maintained by the application.\n\nA misconception to avoid: you cannot efficiently ask a pure key-value store \"find all users in Delhi\". It would have to scan every value. Range queries over keys are only possible in stores that keep keys sorted, and even then only by key order.\n\nFourth topic: characteristics of values. Values are opaque to the database in a pure key-value store: it stores and returns bytes without interpreting them. That gives flexibility: a value can be a simple string, a serialised JSON object, a list, or binary data such as an image thumbnail. But there are practical limits. Stores impose a maximum value size; Redis allows up to 512 megabytes for a string, DynamoDB items are limited to 400 kilobytes. Large values are slow to transfer and to replicate, so it is better to keep values reasonably small and store big files in object storage, keeping only their location in the value. Some key-value stores, like Redis, go beyond opaque bytes and offer typed values, data structures such as lists, sets, sorted sets and hashes, with operations on them, like adding to a set or incrementing a counter atomically. That blurs the line between key-value and document stores but keeps the speed.\n\nThere is also a design choice about how much to put in one value. You can store a whole customer profile as one JSON value under \"customer:1024\", which reads in one operation but must be rewritten entirely to change one field. Or you can store each attribute under its own key, which allows small updates but needs several reads to rebuild the profile. We will study this trade-off in detail next class when we design structured values.\n\nTo summarise. A key-value database is an array whose indexes became arbitrary keys, whose values became arbitrary data, made persistent and distributed. Its essential features are simplicity, speed and scalability, with consistent hashing and replication behind the scaling. Keys must be unique, meaningful and constructible, and every fast query must be answerable from a key. Values are usually opaque and should be kept modest in size; some stores add typed values. Next class: data modelling terms and key design patterns for key-value databases.\n",
+  "note_title": "Introduction to Key-Value Databases: Evolution, Architecture, and Data Modeling",
+  "note_content": {
+    "title": "Introduction to Key-Value Databases: Evolution, Architecture, and Data Modeling",
+    "summary": "This lecture introduces key-value databases as the simplest family among NoSQL systems. It charts their conceptual evolution from basic in-memory arrays and associative maps to distributed, persistent storage systems. The discussion focuses on the three core characteristics of key-value stores—simplicity, speed, and scalability—before detailing how keys must be designed for predictable access and how values are managed, sized, and structured.",
+    "sections": [
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "flowchart TD\n    A[Traditional Array] -->|Relax Integer Index Restriction| B[Associative Array / Hash Table]\n    B -->|Relax Homogeneous Type Restriction| C[Arbitrary Value In-Memory Map]\n    C -->|Add Persistence, Network Sharing, and Sharding| D[Key-Value Database]"
+        },
+        "heading": "Conceptual Foundation: From Arrays to Key-Value Databases",
+        "examples": [
+          {
+            "description": "Index generalization in associative arrays",
+            "illustration": "Replacing an integer index like 0 or 1 with semantic string keys such as 'user:1024' or 'cart:asha' to look up user session data or shopping cart state."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Associative Array",
+            "definition": "An abstract data type composed of a collection of unique keys and associated values, where a hash function maps keys to memory locations for fast lookup."
+          },
+          {
+            "term": "Key-Value Database",
+            "definition": "A persistent, shared, distributed associative array that stores arbitrary data items accessible via unique string keys across a network of servers."
+          }
+        ],
+        "explanation": "To understand key-value databases, one must trace their lineage back to the fundamental array data structure in computer science. A standard array maps a contiguous integer index to an element in memory. Because the index corresponds directly to an offset in memory, lookups occur in constant time, or O(1). However, standard arrays operate under two rigid restrictions: the lookup index must strictly be an integer, and stored elements typically must conform to a homogeneous data type.\n\nThe first restriction is relaxed by introducing the associative array—commonly known as a dictionary, map, or hash table. In an associative array, the lookup index does not need to be an integer; it can be an arbitrary string, such as a user identifier or cart identifier. A hash function deterministically converts this string key into an internal numeric bucket index, preserving near-constant lookup performance. The second restriction is relaxed by allowing the stored value to be entirely heterogeneous and unstructured, accommodating strings, integers, serialized JSON documents, or raw binary blobs.\n\nA key-value database takes this generalized associative array and elevates it to enterprise infrastructure by adding three vital capabilities: persistence, network accessibility, and distribution. Persistence guarantees that data survives application crashes and server restarts by committing state to non-volatile storage. Network accessibility allows multiple independent applications and services to concurrently read and write data over a network interface. Distribution partitions and replicates the dataset across a cluster of multiple interconnected servers.",
+        "instructor_emphasis": [
+          "Students were explicitly told to write down this exact definition: 'A key-value database is a persistent, shared, distributed associative array.'"
+        ],
+        "common_misconceptions": []
+      },
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "flowchart TD\n    Req[Client Read/Write Request] --> Hash[Hash Function on Key]\n    Hash --> Router{Consistent Hash Ring}\n    Router -->|Falls in Range 1| N1[(Server Node 1)]\n    Router -->|Falls in Range 2| N2[(Server Node 2)]\n    Router -->|Falls in Range 3| N3[(Server Node 3)]"
+        },
+        "heading": "Essential Features: Simplicity, Speed, and Scalability",
+        "examples": [
+          {
+            "description": "Key-value store acting as a low-latency cache",
+            "illustration": "Deploying Redis as an in-memory cache directly in front of a relational database to serve reads in under a millisecond and absorb high traffic volume."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Consistent Hashing",
+            "definition": "A partitioning technique where both cluster nodes and keys are mapped to a hash ring, ensuring that adding or removing a server node only requires reallocating a minimal fraction of keys."
+          },
+          {
+            "term": "Eventual Consistency",
+            "definition": "A consistency model in distributed systems where replicas may temporarily diverge after a write, but are guaranteed to converge to the same value in the absence of new updates."
+          }
+        ],
+        "explanation": "Textbooks emphasize three core operational pillars of key-value databases: simplicity, speed, and scalability. Simplicity stems from a minimalistic data model that does away with relational constructs. There are no relational tables, foreign key constraints, join algorithms, or query optimizers. The database interface generally exposes only three primary operations: put(key, value), get(key), and delete(key). Because the database treats the value as a schema-agnostic payload, developers can alter their data models instantly without running schema migrations.\n\nSpeed is achieved through deterministic hashing. Requesting an item requires computing a hash of the key to immediately pinpoint its partition and memory address, avoiding expensive table scans or multi-table joins. To maximize throughput, many modern key-value databases maintain the working set entirely in memory (RAM) and asynchronously flush writes to disk in the background. This architecture reduces read and write latencies to sub-millisecond ranges, making key-value stores the ideal choice for high-throughput caching layers placed in front of slower relational databases.\n\nScalability is enabled because every operation targets exactly one key in isolation. The global keyspace is partitioned across cluster nodes using consistent hashing, where keys are assigned to nodes based on hash ranges. When nodes join or leave the cluster, consistent hashing ensures that only a tiny fraction of keys need to be remapped, rather than re-shuffling the entire dataset. For high availability, keys are replicated across multiple nodes. Key-value systems typically choose an AP (Availability and Partition tolerance) design under the CAP theorem, providing tunable eventual consistency.",
+        "instructor_emphasis": [
+          "Consistent hashing is critical because it makes scaling cheap: when nodes are added or removed, only a small fraction of keys move instead of the entire dataset.",
+          "Key-value stores are predominantly AP systems with eventual consistency that can often be tuned by the application."
+        ],
+        "common_misconceptions": []
+      },
+      {
+        "diagram": {
+          "type": "none",
+          "mermaid_code": null
+        },
+        "heading": "Key Properties and Modeling Patterns",
+        "examples": [
+          {
+            "description": "Structured key naming convention",
+            "illustration": "Constructing identifiers using delimited hierarchies, such as 'customer:1024:name' to denote the name attribute of customer 1024, or 'order:5531:status' for an order's fulfillment state."
+          },
+          {
+            "description": "Application-managed secondary index",
+            "illustration": "Creating an index entry under the key 'customer:1024:orders' holding an array of order IDs [5531, 5532, 5600] to bypass the inability to search orders by customer ID inside values."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Keyspace / Namespace",
+            "definition": "A logical partitioning boundary or container within a database that ensures keys defined inside it are unique."
+          },
+          {
+            "term": "Application-Managed Index",
+            "definition": "A secondary key explicitly maintained by the client application to keep track of relationships or collections of IDs that cannot be queried directly from values."
+          }
+        ],
+        "explanation": "Because a key-value store provides access exclusively through keys, key design represents the central data modeling task. Keys must be unique within their assigned namespace, keyspace, or bucket to avoid data collisions. Furthermore, keys should be semantic and predictable, meaning the application logic must be capable of algorithmically constructing the key on demand rather than relying on search queries.\n\nA universally accepted architectural convention is using colon-delimited tokens structured as entity type, unique identifier, and specific attribute (e.g., 'customer:1024:name' or 'order:5531:status'). Keys must also remain relatively compact. Because key-value engines hold keys in primary memory hash tables and indices, excessively verbose keys bloat memory consumption and increase network transport overhead.\n\nCrucially, pure key-value stores cannot inspect, filter, or index the internal fields of a stored value. Therefore, any query that must execute quickly must be resolvable strictly through a known key. When secondary lookups are required, developers must implement application-side indexing. For example, if an application needs to fetch all orders placed by customer 1024, it can maintain an explicit index key named 'customer:1024:orders', storing a list of associated order IDs. The application reads this list first, then retrieves individual orders by their respective keys.",
+        "instructor_emphasis": [
+          "Any question you want to answer quickly must be answerable from a key alone.",
+          "Keys should be kept concise because they reside in memory indexes and are transmitted with every payload."
+        ],
+        "common_misconceptions": [
+          "A pure key-value store cannot efficiently execute arbitrary attribute filters such as 'find all users located in Delhi' because it lacks internal value indexing and would be forced to perform a full, unindexed scan across all values.",
+          "Range queries over keys are not universally supported; they are only possible in specialized engines that maintain lexicographically sorted keys, and even then, queries can only span key ranges, not value contents."
+        ]
+      },
+      {
+        "diagram": {
+          "type": "none",
+          "mermaid_code": null
+        },
+        "heading": "Value Characteristics, Constraints, and Granularity Trade-offs",
+        "examples": [
+          {
+            "description": "Offloading large binary assets",
+            "illustration": "Saving high-resolution images or videos in cloud object storage (e.g., S3) and storing only the reference link 's3://bucket/profile.png' as the value in the key-value store."
+          },
+          {
+            "description": "Coarse-grained vs fine-grained granularity trade-off",
+            "illustration": "Storing an entire user profile as a single JSON object under 'customer:1024' (fast single-read, expensive write) versus storing 'customer:1024:name' and 'customer:1024:email' separately (fast discrete updates, multi-read aggregation)."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Opaque Value",
+            "definition": "A value treated by the storage engine as an uninterpreted sequence of bytes without structural introspection or internal indexing."
+          },
+          {
+            "term": "Typed Value Store",
+            "definition": "An advanced key-value database (e.g., Redis) that recognizes native data structures like sets, lists, and hashes, supporting server-side atomic operations on those types."
+          }
+        ],
+        "explanation": "In a classic key-value system, values are completely opaque to the database engine. The system treats the payload as an uninterpreted stream of bytes, granting complete flexibility to client applications. A value can store plain text, serialized JSON documents, protocol buffers, or binary image assets. However, engines enforce strict hard boundaries on value sizes. For instance, Redis caps individual string values at 512 megabytes, while Amazon DynamoDB restricts an entire item to 400 kilobytes.\n\nOperating near these upper bounds introduces severe performance penalties. Large values saturate network bandwidth and introduce latency spikes during cross-node distributed replication. The standard architecture pattern for managing large binary files is to offload the blob to a dedicated object store (such as Amazon S3) and store only the resulting URI or metadata reference within the key-value store. Some modern engines, notably Redis, expand beyond opaque bytes by introducing native typed data structures—including lists, sets, sorted sets, and hash maps. These provide atomic mutations (e.g., set additions or integer counter increments) directly on the server, bridging key-value simplicity with document-store flexibility.\n\nFinally, architects face a fundamental granularity trade-off when designing values: coarse-grained versus fine-grained storage. Storing an entire customer profile as a single JSON blob under 'customer:1024' enables the application to read the full entity in a single network round-trip. However, updating even a single field requires reading, serializing, and rewriting the entire payload. Conversely, storing each attribute under distinct fine-grained keys (e.g., 'customer:1024:name', 'customer:1024:email') permits granular, low-cost writes, but requires multiple network operations or pipelined requests to assemble the complete profile.",
+        "instructor_emphasis": [
+          "Avoid storing large blobs directly in key-value stores; keep values small and store large assets in object storage with references saved in the key-value record.",
+          "Be aware of database-specific size caps: Redis limits strings to 512 MB, whereas DynamoDB caps items at 400 KB."
+        ],
+        "common_misconceptions": [
+          "Assuming key-value stores are limited strictly to plain text or raw bytes; advanced systems like Redis natively manipulate lists, sets, and counters atomically.",
+          "Believing storing an entire entity as a single large JSON blob is always superior; coarse-grained values make partial updates expensive because the entire object must be rewritten."
+        ]
+      }
+    ],
+    "revision_summary": "A key-value database is fundamentally a persistent, shared, and distributed associative array evolved from standard arrays by removing integer-index and homogeneous-type restrictions. Its three primary architectural pillars are simplicity (minimal put/get/delete interface with no joins or schemas), speed (in-memory execution with direct hashing yielding sub-millisecond latency), and horizontal scalability (consistent hashing and AP-model replication). Keys must be unique, compact, and systematically structured (e.g., entity:id:attribute) because every rapid lookup must be addressed directly by a known key without value inspection. Values are predominantly opaque byte buffers with strict size constraints (e.g., 400 KB in DynamoDB, 512 MB in Redis); large payloads belong in object storage, while developers balance read-versus-write overhead through coarse-grained versus fine-grained value design.",
+    "learning_objectives": [
+      "Trace the conceptual progression from primitive arrays to distributed key-value databases",
+      "Explain the three defining architectural features of key-value stores: simplicity, speed, and scalability",
+      "Apply best-practice conventions for designing predictable, namespace-aware keys and application-managed indexes",
+      "Analyze the operational characteristics, practical size limits, and trade-offs of storing opaque versus typed values"
+    ],
+    "questions_and_answers": [
+      {
+        "answer": "No. In a pure key-value store, values are opaque byte streams that the database cannot inspect or index. Running such a query would require a full scan of every single key-value pair in the database, which is completely inefficient. To support such access patterns, the application must maintain an explicit secondary index (such as a key named 'city:delhi:users' pointing to a list of user IDs).",
+        "question": "Can a pure key-value database execute queries filtering on value attributes, such as finding all users located in Delhi?"
+      },
+      {
+        "answer": "Traditional modular hashing (key mod N) causes nearly all keys to remap to new servers whenever the node count N changes. Consistent hashing maps both nodes and keys to a continuous logical ring, ensuring that when a server is added or removed, only a small fraction of keys are transferred, drastically minimizing rebalancing overhead.",
+        "question": "Why are consistent hashing algorithms used for partitioning data across key-value clusters instead of traditional modular hashing?"
+      },
+      {
+        "answer": "Coarse-grained values (e.g., saving an entire user profile as one serialized JSON blob) allow reading the entire entity in a single network request, but require reading, modifying, and rewriting the entire payload even to update a single property. Fine-grained values (storing each attribute under its own key) permit fast, lightweight updates to individual fields, but require multiple network round-trips to reconstruct the full entity.",
+        "question": "What architectural trade-off exists between coarse-grained and fine-grained value modeling?"
+      }
+    ]
+  },
+  "syllabus_mappings": [
+    {
+      "topic_title": "The Relational Database Revolution with SQL",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Design Limitations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Impedance Mismatch",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Schema Evolution",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Scalability",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Motivations for Not Just/No SQL (NoSQL) Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Management with Distributed Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "SQL Versus NoSQL Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "The CAP Theorem",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "ACID and BASE",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Eventual Consistency",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of NoSQL Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "From Arrays to Key-Value Databases",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Four topics today: from arrays to key-value databases, the essential features of key-value databases, the properties of keys, and the characteristics of values.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 188
+        },
+        {
+          "text": "That is a key-value database. Write that down: a key-value database is a persistent, shared, distributed associative array.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1207
+        },
+        {
+          "text": "A key-value database is an array whose indexes became arbitrary keys, whose values became arbitrary data, made persistent and distributed.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5265
+        }
+      ]
+    },
+    {
+      "topic_title": "Essential Features of Key-Value Databases",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Second topic: the essential features of key-value databases. There are three that the textbook emphasises: simplicity, speed and scalability.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1332
+        },
+        {
+          "text": "Simplicity. The data model is just keys and values, and the interface is small: put a value for a key, get the value for a key, delete a key.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1475
+        },
+        {
+          "text": "Keys should not be too long, because they are stored with every value and kept in memory indexes",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3199
+        },
+        {
+          "text": "Values are opaque to the database in a pure key-value store: it stores and returns bytes without interpreting them",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3916
+        },
+        {
+          "text": "Its essential features are simplicity, speed and scalability, with consistent hashing and replication behind the scaling.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5404
+        }
+      ]
+    },
+    {
+      "topic_title": "Properties of keys",
+      "status": "covered",
+      "confidence": 0.97,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Four topics today: from arrays to key-value databases, the essential features of key-value databases, the properties of keys, and the characteristics of values.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 188
+        },
+        {
+          "text": "Keys are how you find everything, so designing them is the main modelling decision",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2774
+        },
+        {
+          "text": "entity type, identifier, and attribute, for example \"customer:1024:name\" or \"order:5531:status\"",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3102
+        },
+        {
+          "text": "Keys should not be too long, because they are stored with every value and kept in memory indexes",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3199
+        },
+        {
+          "text": "Keys must be unique, meaningful and constructible, and every fast query must be answerable from a key.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5526
+        }
+      ]
+    },
+    {
+      "topic_title": "Characteristics of values",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Four topics today: from arrays to key-value databases, the essential features of key-value databases, the properties of keys, and the characteristics of values.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 188
+        },
+        {
+          "text": "The database also does not care about the structure of the value, so the application can change what it stores without any schema migration",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1723
+        },
+        {
+          "text": "Fourth topic: characteristics of values. Values are opaque to the database in a pure key-value store: it stores and returns bytes without interpreting them",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3875
+        },
+        {
+          "text": "Values are usually opaque and should be kept modest in size; some stores add typed values.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5629
+        }
+      ]
+    },
+    {
+      "topic_title": "Data Modeling Terms for Key-Value Databases",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Keys are how you find everything, so designing them is the main modelling decision",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2774
+        },
+        {
+          "text": "Next class: data modelling terms and key design patterns for key-value databases.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5720
+        }
+      ]
+    },
+    {
+      "topic_title": "Key Architecture and Implementation terms",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "put a value for a key, get the value for a key, delete a key",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1555
+        },
+        {
+          "text": "entity type, identifier, and attribute, for example \"customer:1024:name\" or \"order:5531:status\"",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3102
+        },
+        {
+          "text": "with consistent hashing and replication behind the scaling.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5466
+        }
+      ]
+    },
+    {
+      "topic_title": "Designing Structured Values",
+      "status": "covered",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Some key-value stores, like Redis, go beyond opaque bytes and offer typed values, data structures such as lists, sets, sorted sets and hashes, with operations on them, like adding to a set or incrementing a counter atomically",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4506
+        },
+        {
+          "text": "You can store a whole customer profile as one JSON value under \"customer:1024\", which reads in one operation but must be rewritten entirely to change one field. Or you can store each attribute under its own key, which allows small updates but needs several reads to rebuild the profile.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4879
+        }
+      ]
+    },
+    {
+      "topic_title": "Limitations of Key-Value Databases",
+      "status": "covered",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "no tables to design, no joins, no query planner",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1627
+        },
+        {
+          "text": "you cannot efficiently ask a pure key-value store \"find all users in Delhi\"",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3654
+        },
+        {
+          "text": "Stores impose a maximum value size; Redis allows up to 512 megabytes for a string, DynamoDB items are limited to 400 kilobytes",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4197
+        }
+      ]
+    },
+    {
+      "topic_title": "Design Patterns for Key-Value Databases",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Next class: data modelling terms and key design patterns for key-value databases.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5720
+        }
+      ]
+    },
+    {
+      "topic_title": "Redis database",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Redis is the classic example",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2075
+        },
+        {
+          "text": "Redis allows up to 512 megabytes for a string",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4233
+        },
+        {
+          "text": "Some key-value stores, like Redis, go beyond opaque bytes and offer typed values, data structures such as lists, sets, sorted sets and hashes",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4506
+        }
+      ]
+    },
+    {
+      "topic_title": "Queries",
+      "status": "covered",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "no query planner",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1658
+        },
+        {
+          "text": "you cannot efficiently ask a pure key-value store \"find all users in Delhi\"",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3654
+        },
+        {
+          "text": "Range queries over keys are only possible in stores that keep keys sorted",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3766
+        }
+      ]
+    },
+    {
+      "topic_title": "Case Study: Key-Value Databases for Mobile Application Configuration",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Document Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Mongo DB",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Collections",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Basic operations on collections (CRUD)",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Find operation",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Sorting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limiting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Aggregate operations: Aggregation pipeline",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Combining aggregate operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Partitions",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Vertical Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Partitioning or Sharding",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Separating Data with Shard Keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributing Data with a Partitioning Algorithm",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modelling and Query Processing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "De-Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Query Processor",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributed Consistency",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Joins",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Google Big Table",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Differences and Similarities to Key-Value and Document Databases",
+      "status": "mentioned",
+      "confidence": 0.85,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "That blurs the line between key-value and document stores but keeps the speed",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4733
+        }
+      ]
+    },
+    {
+      "topic_title": "Architectures Used in Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cassandra Architecture: Peer-to-Peer",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Commit Log",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Bloom Filter",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency Level",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Processes and Protocols",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Anti-Entropy",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Gossip Protocol",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Hinted Handoff",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Handling of deletion",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "When to Use Column Family",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Family Database Terminology – Key space",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Row Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Families – Cassandra",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CQL Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary Key and Clustering Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CRUD operations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cluster",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partition",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency levels",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Guidelines for Designing Tables",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary and Secondary Index",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Graph Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "What Is a Graph?",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graphs and Network Modeling",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Advantages of Graph Database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Elements of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operations on Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of Graphs and Nodes",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graph Design",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Neo4J",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cypher Query Language: Creating, Removing and Querying Nodes and Relations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    }
+  ]
+}

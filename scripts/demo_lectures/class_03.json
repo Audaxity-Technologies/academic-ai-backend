@@ -1,0 +1,1055 @@
+{
+  "class_sequence": 3,
+  "class_title": "Distributed DBs, CAP & ACID/BASE",
+  "lecture_title": "Distributed Databases, CAP Theorem, ACID and BASE",
+  "transcript": "Okay, let's begin. Last time we saw why applications scale out across many machines, and that relational features like joins and distributed transactions get expensive when data is spread around. Today we make that precise. Four topics: data management with distributed databases, SQL versus NoSQL databases, the CAP theorem, and ACID versus BASE.\n\nFirst, data management with distributed databases. A distributed database stores data on several nodes connected by a network, but presents itself as one database. Two techniques matter. Partitioning, also called sharding, splits the data so that each node holds a subset; for example, user IDs are hashed and the hash decides which node stores the user. Partitioning spreads storage and load. Replication keeps copies of the same data on several nodes; if a node fails, a replica can answer. Replication gives availability and read throughput. Most real systems use both: data is partitioned, and each partition is replicated, typically three times.\n\nReplication raises a hard question: when a client writes a value, when are all the copies updated? In a single-leader setup, one node accepts writes and streams changes to followers. In a multi-leader or leaderless setup, several nodes accept writes, which is more available but allows conflicts: two users update the same record on two different nodes at the same moment. The system then needs a rule to resolve the conflict, such as last-write-wins using timestamps, or keeping both versions and letting the application merge them. Write that down: replication plus concurrent writes means you must decide how conflicts are resolved.\n\nSecond topic: SQL versus NoSQL. Let's compare along five lines. Data model: SQL uses tables with fixed schemas and relationships through foreign keys; NoSQL uses key-value pairs, documents, wide columns or graphs, usually with flexible schemas. Query language: SQL is a standard, declarative language with joins; NoSQL systems each have their own APIs, and joins are usually limited or done in the application. Scaling: SQL databases traditionally scale up; NoSQL databases are designed to scale out. Transactions: SQL databases give multi-row ACID transactions; many NoSQL systems give atomicity only for a single record or document. Consistency: SQL defaults to strong consistency; many NoSQL systems default to eventual consistency, though many can be tuned. None of this makes one better. The choice depends on the workload.\n\nThird topic, the CAP theorem. This was proposed by Eric Brewer in 2000 and proved by Gilbert and Lynch in 2002. It concerns three properties of a distributed data store. Consistency: every read receives the most recent write or an error; all nodes see the same data at the same time. Availability: every request to a non-failing node receives a response, without guarantee that it is the latest data. Partition tolerance: the system keeps working even when the network drops or delays messages between nodes. The theorem says that when a network partition happens, a distributed system must choose between consistency and availability; it cannot guarantee both.\n\nHere is the important clarification for the exam. CAP is often stated as \"pick any two of three\", and that is misleading. In a distributed system, network partitions will happen, so partition tolerance is not optional. The real choice is what the system does during a partition. A CP system refuses some requests, so that nobody reads stale data; examples are HBase and MongoDB in its default configuration. An AP system keeps answering on both sides of the partition, accepting that some reads are stale and that conflicting writes must be reconciled later; examples are Cassandra and DynamoDB in their usual configurations. When there is no partition, a system can be both consistent and available. A follow-up idea called PACELC adds: else, when there is no partition, the system trades latency against consistency.\n\nExample: a shopping cart. If the network splits, Amazon would rather let you keep adding items to your cart, even if two copies of the cart diverge and must be merged later, than show you an error. That is an AP choice. A bank transfer is different: showing an old balance and letting money be spent twice is worse than refusing the request for a moment. That is a CP choice.\n\nFourth topic: ACID and BASE. ACID describes relational transactions. Atomicity: a transaction happens completely or not at all. Consistency: a transaction moves the database from one valid state to another, respecting constraints. Note this is a different meaning of consistency from the C in CAP. Isolation: concurrent transactions do not see each other's partial work; the result is as if they ran one after another. Durability: once committed, the data survives crashes.\n\nBASE describes the approach of many NoSQL systems. Basically Available: the system answers requests, even if with partial or stale data. Soft state: the state of the system may change over time even without new input, as replicas converge. Eventual consistency: if no new updates are made, all replicas will eventually hold the same value. BASE is a deliberate trade: give up immediate consistency to gain availability and scale.\n\nA misconception to avoid: BASE does not mean the data is wrong or random. It means updates take time to spread, typically milliseconds, and the system guarantees convergence. Another misconception: NoSQL never supports transactions. Many modern NoSQL systems, including MongoDB and DynamoDB, now offer multi-document transactions; they just are not the default design centre.\n\nTo summarise. Distributed databases combine partitioning for scale and replication for availability, and replication forces a conflict resolution strategy. SQL and NoSQL differ in data model, query language, scaling, transactions and consistency defaults. The CAP theorem says that during a network partition you choose consistency or availability. ACID gives strong transactional guarantees; BASE gives availability and eventual consistency. Next class we look closely at what eventual consistency can mean, because there are several useful flavours, and then the four main types of NoSQL databases.\n",
+  "note_title": "Distributed Databases: Architecture, SQL vs. NoSQL, the CAP Theorem, and ACID vs. BASE",
+  "note_content": {
+    "title": "Distributed Databases: Architecture, SQL vs. NoSQL, the CAP Theorem, and ACID vs. BASE",
+    "summary": "This lecture provides a comprehensive foundation for distributed data systems, examining how data is spread across multiple networked machines via partitioning and replication. It analyzes the architectural and operational differences between SQL and NoSQL database systems across five fundamental dimensions. Furthermore, the lecture deconstructs the CAP theorem, correcting the widespread 'pick two of three' fallacy, and contrasts the strict guarantees of ACID transactions with the resilient, eventually consistent BASE model.",
+    "sections": [
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "flowchart TD\n    A[Client Write Request] --> B{Replication Setup}\n    B -->|Single-Leader| C[Write to Single Leader Node]\n    C --> D[Leader Streams Changes to Followers]\n    B -->|Multi-Leader or Leaderless| E[Write Accepted by Multiple Nodes Concurrently]\n    E --> F{Concurrent Write Conflict?}\n    F -->|Yes| G[Apply Conflict Resolution: LWW Timestamps or Application Merge]\n    F -->|No| H[All Replicas Updated Directly]"
+        },
+        "heading": "Data Management with Distributed Databases: Partitioning, Replication, and Conflict Resolution",
+        "examples": [
+          {
+            "description": "Hash-Based Partitioning",
+            "illustration": "User IDs are run through a cryptographic or mathematical hash function, and the resulting hash value determines the exact physical node where that user's record resides, evenly distributing storage load across nodes."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Distributed Database",
+            "definition": "A database that stores data across several nodes connected via a network while presenting a unified interface to client applications."
+          },
+          {
+            "term": "Partitioning (Sharding)",
+            "definition": "The technique of dividing a database into distinct subsets distributed across different nodes to scale storage capacity and processing load."
+          },
+          {
+            "term": "Replication",
+            "definition": "The practice of storing copies of the same data across multiple nodes to provide fault tolerance, high availability, and increased read throughput."
+          },
+          {
+            "term": "Last-Write-Wins (LWW)",
+            "definition": "A conflict resolution heuristic that uses timestamps to resolve concurrent writes by allowing the write with the most recent timestamp to overwrite previous values."
+          }
+        ],
+        "explanation": "A distributed database is a system where data is stored across multiple independent physical machines (nodes) interconnected by a network, yet exposed to clients as a single unified database. Managing distributed data requires two foundational techniques: partitioning and replication. Partitioning, also known as sharding, divides the entire dataset into distinct subsets so that each node is responsible for a fraction of the data. This division prevents storage bottlenecks and disperses read/write workloads across machines. Replication, by contrast, creates and maintains identical duplicate copies of data across several nodes. This redundancy ensures high availability—if a node fails, another copy can immediately service requests—and multiplies read throughput. Modern distributed databases typically employ both strategies simultaneously: data is partitioned across the cluster, and each individual partition is replicated (commonly three times).\n\nHowever, replication introduces significant complexity regarding write propagation. In a single-leader topology, all writes are routed to a designated primary node, which commits the update and sequentially streams the changes to follower replicas. In multi-leader or leaderless topologies, multiple nodes accept writes concurrently. While multi-leader configurations maximize write availability, they introduce the risk of conflicting concurrent writes where two clients modify the identical record simultaneously on different nodes. Because there is no single point of serialization, the distributed system must enforce an explicit conflict resolution policy. Common strategies include Last-Write-Wins (LWW)—which relies on timestamps to overwrite older data—or preserving conflicting versions as siblings for the client application to resolve and merge.",
+        "instructor_emphasis": [
+          "Replication combined with concurrent writes inevitably requires an explicit conflict resolution strategy. Make sure to write this down: you must decide how conflicts are resolved."
+        ],
+        "common_misconceptions": []
+      },
+      {
+        "diagram": {
+          "type": "mindmap",
+          "mermaid_code": "mindmap\n  root((Database Comparison))\n    Data Model\n      SQL: Fixed Schema Tables & Foreign Keys\n      NoSQL: Key-Value, Document, Wide-Column, Graph\n    Query Language\n      SQL: Standardized Declarative with Joins\n      NoSQL: Proprietary APIs with Limited Joins\n    Scalability\n      SQL: Scale Up Vertical\n      NoSQL: Scale Out Horizontal\n    Transactions\n      SQL: Multi-row ACID\n      NoSQL: Historically Single-Record Atomicity\n    Consistency\n      SQL: Strong Consistency Default\n      NoSQL: Eventual Consistency Default Tunable"
+        },
+        "heading": "SQL versus NoSQL: A Five-Dimensional Comparison",
+        "examples": [],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Scale-Up (Vertical Scaling)",
+            "definition": "Increasing system capacity by adding more compute resources (RAM, CPU, storage) to a single existing server."
+          },
+          {
+            "term": "Scale-Out (Horizontal Scaling)",
+            "definition": "Increasing system capacity by adding more discrete machines or nodes into an interconnected computing cluster."
+          }
+        ],
+        "explanation": "Evaluating SQL (relational) against NoSQL (non-relational) systems requires understanding their design centres across five fundamental dimensions rather than viewing one as objectively superior.\n\n1. Data Model: SQL databases represent data using rigid, tabular structures with strictly defined, upfront schemas and enforce cross-table relationships via foreign keys. NoSQL databases employ flexible, dynamic schemas tailored to varied access patterns, including key-value stores, document databases (e.g., JSON), wide-column stores, or graph structures.\n2. Query Language: SQL relies on a declarative, standardized language supporting powerful ad-hoc joins and complex relational algebra. NoSQL databases lack a single unified standard; each platform provides proprietary query APIs, and multi-entity joins are either heavily restricted or entirely delegated to the application layer.\n3. Scaling: Relational databases were historically architected to scale vertically (scale up) by adding more CPU, memory, and disk to a single machine. NoSQL databases were purposefully engineered from inception to scale horizontally (scale out) by distributing datasets across commoditized server clusters.\n4. Transactions: SQL engines prioritize strict multi-row ACID transactions to preserve integrity across multiple tables. Historically, NoSQL architectures prioritized performance and throughput, limiting atomic guarantees to single records, keys, or documents.\n5. Consistency: SQL databases prioritize strong consistency by default, ensuring all clients immediately observe committed writes. Many NoSQL systems adopt eventual consistency as their default operational baseline to prioritize throughput and availability, though many provide tunable consistency settings.\n\nUltimately, neither database paradigm is inherently superior; system architects must align database characteristics with specific workload requirements.",
+        "instructor_emphasis": [
+          "Neither SQL nor NoSQL is universally superior; the architectural choice is determined entirely by the application workload and functional requirements."
+        ],
+        "common_misconceptions": []
+      },
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "flowchart TD\n    A[Network Partition Occurs] --> B{System Design Policy}\n    B -->|Choose CP| C[Refuse / Error Out Requests on Isolated Nodes]\n    C --> D[Preserves Global Consistency; Halts Availability]\n    B -->|Choose AP| E[Accept Reads and Writes on All Live Nodes]\n    E --> F[Maintains High Availability; Risks Stale Reads & Divergence]"
+        },
+        "heading": "The CAP Theorem, Network Partitions, and the PACELC Extension",
+        "examples": [
+          {
+            "description": "E-Commerce Shopping Cart (AP System)",
+            "illustration": "During a network partition, Amazon's platform prioritizes letting a customer continue adding products to their cart on an isolated node over throwing an error. The business accepts that separate cart replicas might temporarily diverge and must be reconciled later, making this an AP choice."
+          },
+          {
+            "description": "Banking / Financial Transfer (CP System)",
+            "illustration": "During a network partition, a bank ledger system must refuse an account transfer request rather than risk displaying a stale balance that could lead to an overdraft or double-spending. Refusing service to guarantee data correctness is a CP choice."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "CAP Theorem",
+            "definition": "A distributed computing theorem stating that in the presence of a network partition, a distributed system must choose between consistency and availability."
+          },
+          {
+            "term": "Consistency (CAP)",
+            "definition": "The guarantee that every read receives the most recent write or an error, ensuring all nodes view identical data at the same time."
+          },
+          {
+            "term": "Availability (CAP)",
+            "definition": "The guarantee that every non-failing node returns a response for every request, without guaranteeing the data is the most recent write."
+          },
+          {
+            "term": "Partition Tolerance (CAP)",
+            "definition": "The guarantee that the distributed system continues operating despite the loss or delay of messages between nodes across the network."
+          },
+          {
+            "term": "PACELC Theorem",
+            "definition": "An extension of the CAP theorem stating that if there is a partition (P), trade off availability (A) or consistency (C); else (E), trade off latency (L) or consistency (C)."
+          }
+        ],
+        "explanation": "Formulated by Eric Brewer in 2000 and mathematically formalized by Seth Gilbert and Nancy Lynch in 2002, the CAP theorem establishes fundamental constraints on distributed data stores under network failure. The theorem defines three core properties: Consistency (C), meaning every read operation returns the most recent successful write or yields an error (all nodes observe the identical state simultaneously); Availability (A), meaning every non-failing node must return a non-error response to every request, without guaranteeing that it contains the most recent write; and Partition Tolerance (P), meaning the cluster continues to function despite arbitrary message loss or delays across the network interconnecting nodes.\n\nWhen a network partition inevitably occurs, communication between partitioned clusters is severed. A distributed database must choose between Consistency and Availability; it cannot simultaneously guarantee both. A CP (Consistent/Partition-Tolerant) system chooses consistency by refusing requests on nodes that cannot verify their state with the majority, preventing stale reads or divergent writes. An AP (Available/Partition-Tolerant) system chooses availability by allowing disconnected nodes to continue processing reads and writes, accepting that clients may observe stale data and that divergent writes must be merged later.\n\nThe PACELC theorem expands CAP by asserting that *if* there is a Partition (P), how does the system choose between Availability (A) and Consistency (C); *Else* (E), when the network is operating normally, how does the system trade off Latency (L) against Consistency (C)?",
+        "instructor_emphasis": [
+          "Exam clarification: Describing CAP as 'pick any two out of three' is fundamentally misleading. Because physical networks are inherently prone to dropped packets and latency, partition tolerance (P) is mandatory in distributed systems. The true architectural choice is how the system behaves during a network partition: choose CP or choose AP.",
+          "When there is no active network partition, distributed systems do not have to sacrifice either; they can be simultaneously consistent and available."
+        ],
+        "common_misconceptions": [
+          "Believing developers can simply choose Consistency and Availability (CA) and ignore Partition Tolerance. In any physical distributed network, partitions are inevitable, meaning CA is not a valid distributed architecture option."
+        ]
+      },
+      {
+        "diagram": {
+          "type": "none",
+          "mermaid_code": null
+        },
+        "heading": "Transaction Models: ACID versus BASE",
+        "examples": [],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "ACID",
+            "definition": "An acronym representing Atomicity, Consistency, Isolation, and Durability—a set of properties guaranteeing that database transactions are processed reliably in relational systems."
+          },
+          {
+            "term": "BASE",
+            "definition": "An acronym representing Basically Available, Soft state, Eventual consistency—an operational model prioritizing availability and scalable convergence over immediate consistency."
+          },
+          {
+            "term": "Eventual Consistency",
+            "definition": "A consistency model guaranteeing that, in the absence of new updates, all replicas within a distributed system will eventually synchronize to hold identical state."
+          }
+        ],
+        "explanation": "Transaction paradigms delineate the fundamental philosophies of data guarantees in database design, contrasted primarily as ACID versus BASE.\n\nACID represents the classical transactional standard of relational databases:\n- Atomicity: Ensures that all operations within a transaction execute completely or the entire transaction is aborted and rolled back (all-or-nothing).\n- Consistency: Guarantees that a transaction transforms the database from one valid state to another, strictly upholding all predefined integrity constraints and schema rules. This differs critically from the 'C' in CAP, which denotes single-copy data uniformity across nodes.\n- Isolation: Ensures concurrent transactions do not interfere with one another; intermediate states remain invisible to other operations, producing outcomes equivalent to serial execution.\n- Durability: Guarantees that once a transaction commits, its modifications persist permanently, surviving subsequent hardware or power failures.\n\nIn contrast, BASE captures the design philosophy of horizontally distributed NoSQL systems designed to maximize scale and fault tolerance:\n- Basically Available: The distributed system remains responsive to client requests, even if certain nodes return partial, degraded, or temporarily stale data.\n- Soft State: The internal state of data records may dynamically evolve or drift over time without external write interactions, as background updates propagate across replicas.\n- Eventual Consistency: Guarantees that if no further write operations are submitted, all distributed replicas will converge over time to identical values.\n\nBASE deliberately trades strict immediate consistency for scalable horizontal throughput and continuous availability.",
+        "instructor_emphasis": [
+          "Pay special attention to the difference in terminology: the 'C' in ACID refers to application schema and constraint validation, whereas the 'C' in CAP denotes read consistency across distributed nodes (every read returns the latest write)."
+        ],
+        "common_misconceptions": [
+          "Assuming that BASE systems output corrupted or random data. Updates propagate rapidly across replicas (typically within milliseconds), and the system mathematically guarantees eventual state convergence.",
+          "Believing that NoSQL architectures can never support transactions. Modern NoSQL databases (such as MongoDB and DynamoDB) provide multi-document transactional capabilities, even though multi-row transactions are not their foundational design center."
+        ]
+      }
+    ],
+    "revision_summary": "Distributed databases utilize partitioning (sharding) to divide data for scalability and replication to provide redundancy and read throughput. When concurrent writes occur across replicas, systems must enforce conflict resolution mechanisms like Last-Write-Wins (LWW) or application-level merges. SQL and NoSQL diverge across data modeling, query flexibility, scaling mechanics, transaction boundaries, and default consistency models. Brewer's CAP theorem demonstrates that because network partitions are unavoidable (P is mandatory), distributed systems must deliberately choose between strong consistency (CP) or continuous availability (AP) during a partition; under normal conditions, PACELC dictates latency versus consistency trade-offs. Finally, relational ACID transactions provide strict correctness and constraints, whereas distributed BASE systems relax immediate consistency in favor of basic availability, soft state, and eventual consistency.",
+    "learning_objectives": [
+      "Explain the roles of partitioning and replication in distributed data management and analyze methods for resolving concurrent write conflicts.",
+      "Evaluate the trade-offs between SQL and NoSQL systems across data models, querying, scalability, transaction boundaries, and default consistency.",
+      "Articulate the CAP theorem accurately, identifying why partition tolerance is mandatory and how CP and AP systems behave during network partitions.",
+      "Contrast ACID transactions with the BASE philosophy and debunk common misconceptions surrounding eventual consistency and NoSQL transaction capabilities."
+    ],
+    "questions_and_answers": []
+  },
+  "syllabus_mappings": [
+    {
+      "topic_title": "The Relational Database Revolution with SQL",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Design Limitations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Impedance Mismatch",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Schema Evolution",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Scalability",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Motivations for Not Just/No SQL (NoSQL) Databases",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Scaling: SQL databases traditionally scale up; NoSQL databases are designed to scale out.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2049
+        },
+        {
+          "text": "Distributed databases combine partitioning for scale and replication for availability, and replication forces a conflict resolution strategy.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5625
+        },
+        {
+          "text": "SQL and NoSQL differ in data model, query language, scaling, transactions and consistency defaults.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5767
+        }
+      ]
+    },
+    {
+      "topic_title": "Data Management with Distributed Databases",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "First, data management with distributed databases. A distributed database stores data on several nodes connected by a network, but presents itself as one database.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 349
+        }
+      ]
+    },
+    {
+      "topic_title": "SQL Versus NoSQL Databases",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Second topic: SQL versus NoSQL. Let's compare along five lines.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1638
+        },
+        {
+          "text": "Second topic: SQL versus NoSQL. Let's compare along five lines. Data model: SQL uses tables with fixed schemas and relationships through foreign keys; NoSQL uses key-value pairs, documents, wide columns or graphs, usually with flexible schemas.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1638
+        },
+        {
+          "text": "SQL and NoSQL differ in data model, query language, scaling, transactions and consistency defaults.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5767
+        }
+      ]
+    },
+    {
+      "topic_title": "The CAP Theorem",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "ACID and BASE",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Eventual Consistency",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Next class we look closely at what eventual consistency can mean, because there are several useful flavours, and then the four main types of NoSQL databases.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 6054
+        },
+        {
+          "text": "Eventual consistency: if no new updates are made, all replicas will eventually hold the same value.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5043
+        }
+      ]
+    },
+    {
+      "topic_title": "Types of NoSQL Databases",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "NoSQL uses key-value pairs, documents, wide columns or graphs, usually with flexible schemas.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1789
+        },
+        {
+          "text": "Next class we look closely at what eventual consistency can mean, because there are several useful flavours, and then the four main types of NoSQL databases.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 6054
+        }
+      ]
+    },
+    {
+      "topic_title": "From Arrays to Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Essential Features of Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Characteristics of values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modeling Terms for Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Key Architecture and Implementation terms",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Designing Structured Values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limitations of Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Design Patterns for Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Redis database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Case Study: Key-Value Databases for Mobile Application Configuration",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Document Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Mongo DB",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Collections",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Basic operations on collections (CRUD)",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Find operation",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Sorting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limiting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Aggregate operations: Aggregation pipeline",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Combining aggregate operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Partitions",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "network partitions will happen, so partition tolerance is not optional.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3278
+        }
+      ]
+    },
+    {
+      "topic_title": "Vertical Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Partitioning or Sharding",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Partitioning, also called sharding, splits the data so that each node holds a subset; for example, user IDs are hashed and the hash decides which node stores the user.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 536
+        }
+      ]
+    },
+    {
+      "topic_title": "Separating Data with Shard Keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Replication keeps copies of the same data on several nodes; if a node fails, a replica can answer.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 743
+        },
+        {
+          "text": "replication plus concurrent writes means you must decide how conflicts are resolved.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1552
+        },
+        {
+          "text": "Distributed databases combine partitioning for scale and replication for availability, and replication forces a conflict resolution strategy.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5625
+        }
+      ]
+    },
+    {
+      "topic_title": "Distributing Data with a Partitioning Algorithm",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modelling and Query Processing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "De-Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Query Processor",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributed Consistency",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Consistency: every read receives the most recent write or an error; all nodes see the same data at the same time.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2638
+        },
+        {
+          "text": "Note this is a different meaning of consistency from the C in CAP.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4559
+        },
+        {
+          "text": "CAP theorem says that during a network partition you choose consistency or availability.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5871
+        },
+        {
+          "text": "Eventual consistency: if no new updates are made, all replicas will eventually hold the same value.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5043
+        }
+      ]
+    },
+    {
+      "topic_title": "Joins",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Google Big Table",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Differences and Similarities to Key-Value and Document Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Architectures Used in Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cassandra Architecture: Peer-to-Peer",
+      "status": "mentioned",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "examples are Cassandra and DynamoDB in their usual configurations.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3690
+        }
+      ]
+    },
+    {
+      "topic_title": "Commit Log",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Bloom Filter",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency Level",
+      "status": "partially_covered",
+      "confidence": 0.9,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "CAP theorem says that during a network partition you choose consistency or availability.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5871
+        }
+      ]
+    },
+    {
+      "topic_title": "Processes and Protocols",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Replication keeps copies of the same data on several nodes; if a node fails, a replica can answer.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 743
+        },
+        {
+          "text": "replication plus concurrent writes means you must decide how conflicts are resolved.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1552
+        },
+        {
+          "text": "Distributed databases combine partitioning for scale and replication for availability, and replication forces a conflict resolution strategy.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5625
+        }
+      ]
+    },
+    {
+      "topic_title": "Anti-Entropy",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Gossip Protocol",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Hinted Handoff",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Handling of deletion",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "When to Use Column Family",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Family Database Terminology – Key space",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Row Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Families – Cassandra",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CQL Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary Key and Clustering Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CRUD operations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cluster",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partition",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Replication keeps copies of the same data on several nodes; if a node fails, a replica can answer.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 743
+        },
+        {
+          "text": "replication plus concurrent writes means you must decide how conflicts are resolved.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1552
+        },
+        {
+          "text": "Distributed databases combine partitioning for scale and replication for availability, and replication forces a conflict resolution strategy.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5625
+        }
+      ]
+    },
+    {
+      "topic_title": "Consistency levels",
+      "status": "mentioned",
+      "confidence": 0.8,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "SQL and NoSQL differ in data model, query language, scaling, transactions and consistency defaults.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5767
+        }
+      ]
+    },
+    {
+      "topic_title": "Guidelines for Designing Tables",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary and Secondary Index",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Graph Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "What Is a Graph?",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graphs and Network Modeling",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Advantages of Graph Database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Elements of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operations on Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of Graphs and Nodes",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graph Design",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Neo4J",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cypher Query Language: Creating, Removing and Querying Nodes and Relations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    }
+  ]
+}

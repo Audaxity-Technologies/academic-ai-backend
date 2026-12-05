@@ -1,0 +1,1004 @@
+{
+  "class_sequence": 4,
+  "class_title": "Eventual Consistency & NoSQL Types",
+  "lecture_title": "Eventual Consistency and the Types of NoSQL Databases",
+  "transcript": "Good afternoon. We finished last time with BASE and eventual consistency: if writes stop, replicas eventually agree. Today has two parts. First, the types of eventual consistency, because \"eventually\" alone is too weak to build applications on. Second, the four main types of NoSQL databases.\n\nLet's start with why plain eventual consistency is not enough. Imagine you post a comment, the page reloads, and your comment is missing because your read went to a replica that has not received it yet. Technically the system is eventually consistent, but to the user it looks broken. So researchers and engineers defined stronger guarantees that still allow replicas to lag. Here are the ones you need to know.\n\nCausal consistency. If one operation could have caused another, every node sees them in that order. Example: Asha posts a question, Ravi replies. No one should ever see Ravi's reply without Asha's question. Operations that are not causally related, such as two unrelated posts, may be seen in different orders on different nodes. Causal consistency is the strongest model that remains available during a network partition, which is why it matters.\n\nRead-your-writes consistency. After you write a value, your own later reads will always see that write or a newer one. Other users might still see the old value for a short time. This fixes the missing comment problem. A common implementation is to route a user's reads to the replica they wrote to, or to the leader, for a short period after a write.\n\nSession consistency. This is read-your-writes within a session: as long as the client keeps the same session, it sees its own writes. If the session ends, for example the connection drops and reconnects to another server, the guarantee may be lost. Many systems, including Azure Cosmos DB, offer session consistency as the default because it matches what users expect at low cost.\n\nMonotonic read consistency. Once you have seen a value, you will never later see an older value. Without it, refreshing a page could show you a newer version of a document and then an older one, as if time went backwards, because each refresh hit a different replica. The usual fix is to make a user always read from the same replica.\n\nMonotonic write consistency. Writes from the same client are applied in the order the client issued them, on every replica. If you set your status to \"busy\" and then to \"available\", no replica should end up with \"busy\" as the final value.\n\nWrite that down: these guarantees can be combined. Read-your-writes plus monotonic reads plus monotonic writes gives a session that behaves sensibly for one user, while replicas still converge in the background. Some databases, such as Cassandra, let you tune consistency per query by choosing how many replicas must acknowledge a read or a write. If the read replicas plus the write replicas are more than the total number of replicas, R plus W greater than N, every read overlaps with the latest write, and you get strong reads.\n\nNow the second part: types of NoSQL databases. There are four main families.\n\nKey-value stores. The simplest model: a key maps to a value, and the database does not look inside the value. Operations are get, put and delete by key. They are extremely fast and easy to partition by hashing the key. Uses: caching, user sessions, shopping carts, feature flags. Examples: Redis, Amazon DynamoDB, Riak. The limitation is that you can only look things up by key, unless the store adds secondary features.\n\nDocument databases. The value is a structured document, usually JSON or BSON, and the database understands its fields, so you can query and index on them. Documents can nest arrays and sub-objects, which lets you store an order with its line items in one record and read it in one operation, avoiding joins. Uses: content management, product catalogues, user profiles. Examples: MongoDB, Couchbase, Firestore.\n\nColumn-family, or wide-column, stores. Data is organised by row key, and each row holds column families, groups of columns, where different rows can have different columns and very many of them. Storage is optimised for writing huge volumes and reading ranges of rows. Uses: time series, event logging, IoT sensor data, messaging at scale. Examples: Apache Cassandra, HBase, Google Bigtable. Do not confuse wide-column stores with columnar analytical databases like those used in data warehouses; the names are similar but the purpose is different.\n\nGraph databases. Data is stored as nodes and edges, both of which can have properties. Relationships are first class, so traversing friends of friends, or the shortest path between two accounts, is fast, whereas in SQL it would need many self-joins. Uses: social networks, recommendation engines, fraud detection, knowledge graphs. Examples: Neo4j, Amazon Neptune.\n\nHow do you choose? Ask how the application accesses data. If every access is by a known identifier, key-value. If you read and write whole aggregates like an order or a profile and need to query fields, document. If you write enormous streams and read by key ranges or time, wide-column. If the questions are about relationships, graph. Key-value, document and wide-column stores are often called aggregate-oriented, because they store an aggregate, a cluster of related data, as a unit, which is what makes them easy to distribute. Graph databases are the exception: they are relationship-oriented and harder to partition.\n\nTo summarise. Eventual consistency comes in useful flavours: causal, read-your-writes, session, monotonic reads and monotonic writes, and some systems let you tune consistency per request using R plus W greater than N. The four NoSQL families are key-value, document, wide-column and graph, each suited to a different access pattern. Next class we go deep into the simplest family, key-value databases: how they evolved from arrays, and the essential features, keys and values that define them.\n",
+  "note_title": "Eventual Consistency Guarantees and NoSQL Database Families",
+  "note_content": {
+    "title": "Eventual Consistency Guarantees and NoSQL Database Families",
+    "summary": "The lecture covered why plain eventual consistency is insufficient and introduced five stronger consistency models, illustrating each with real‑world examples. It then described the four major NoSQL database families—key‑value, document, wide‑column, and graph—detailing their data models, typical use cases, and how to choose among them. The instructor emphasized the importance of combining consistency guarantees and the R+W>N rule for strong reads. Finally, a decision flowchart helps select the appropriate NoSQL type based on access patterns.",
+    "sections": [
+      {
+        "diagram": {
+          "type": "mindmap",
+          "mermaid_code": "mindmap\n  root((Consistency Guarantees))\n    Eventual\n    Causal\n    ReadYourWrites\n    Session\n    MonotonicRead\n    MonotonicWrite"
+        },
+        "heading": "Eventual Consistency and Stronger Guarantees",
+        "examples": [
+          {
+            "description": "Missing comment after posting",
+            "illustration": "Imagine you post a comment, the page reloads, and your comment is missing because your read went to a replica that has not received it yet. Technically the system is eventually consistent, but to the user it looks broken."
+          },
+          {
+            "description": "Asha and Ravi conversation",
+            "illustration": "Asha posts a question, Ravi replies. No one should ever see Ravi's reply without Asha's question. This illustrates causal consistency."
+          },
+          {
+            "description": "Status update ordering",
+            "illustration": "If you set your status to \"busy\" and then to \"available\", no replica should end up with \"busy\" as the final value, demonstrating monotonic write consistency."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Eventual Consistency",
+            "definition": "A consistency model where, if no new updates are made, all replicas will eventually converge to the same value."
+          },
+          {
+            "term": "Causal Consistency",
+            "definition": "If one operation could have caused another, every node sees them in that order; unrelated operations may appear in different orders."
+          },
+          {
+            "term": "Read‑Your‑Writes Consistency",
+            "definition": "A client’s later reads always see its own previous writes (or newer ones)."
+          },
+          {
+            "term": "Session Consistency",
+            "definition": "Read‑your‑writes guarantee that holds for the duration of a client session."
+          },
+          {
+            "term": "Monotonic Read Consistency",
+            "definition": "Once a client has seen a value, it will never later see an older value."
+          },
+          {
+            "term": "Monotonic Write Consistency",
+            "definition": "Writes from the same client are applied in the order issued on every replica."
+          }
+        ],
+        "explanation": "Plain eventual consistency means that if writes stop, all replicas will eventually converge to the same state. In practice this can produce a poor user experience: a user posts a comment, the page reloads, and the comment is missing because the read was served from a replica that has not yet received the write. To avoid such visible glitches, researchers defined stronger guarantees that still allow replicas to lag but provide more predictable behavior. Causal consistency ensures that if one operation could have caused another, every node observes them in that order; for example, a reply should never be seen without the original question. Read‑your‑writes guarantees that a client’s own subsequent reads see its latest write, fixing the missing‑comment problem by routing reads to the writer’s replica for a short period. Session consistency extends read‑your‑writes to an entire client session, so as long as the session persists the client sees its own updates, a default in Azure Cosmos DB. Monotonic read consistency prevents a client from seeing older values after having seen newer ones, avoiding the illusion of time moving backwards when different replicas are hit on each refresh. Monotonic write consistency ensures that writes from the same client are applied in the order issued on every replica, so a status change from \"busy\" to \"available\" never ends up as \"busy\" after the later write. These guarantees can be combined; for instance, read‑your‑writes plus monotonic reads and writes yields a sensible session experience while replicas continue to converge in the background. Some systems, such as Cassandra, let you tune consistency per operation by choosing the number of replicas that must acknowledge a read (R) or a write (W). When R+W exceeds the total number of replicas (N), every read overlaps with the most recent write, effectively giving strong reads.",
+        "instructor_emphasis": [
+          "Plain eventual consistency can appear broken to users",
+          "Causal consistency is the strongest model that remains available during a network partition",
+          "Read‑your‑writes fixes the missing comment problem",
+          "Session consistency is the default in Azure Cosmos DB because it matches user expectations at low cost",
+          "Monotonic read prevents time‑going‑backwards anomalies",
+          "Monotonic write ensures ordered application of a client’s updates",
+          "Combine read‑your‑writes, monotonic reads, and monotonic writes for a sensible session",
+          "R+W>N guarantees that every read overlaps with the latest write"
+        ],
+        "common_misconceptions": [
+          "Thinking that eventual consistency means data never becomes consistent",
+          "Assuming causal consistency is the same as strong (linearizable) consistency",
+          "Believing monotonic read eliminates all stale reads across different sessions",
+          "Confusing session consistency with permanent read‑your‑writes across reconnections"
+        ]
+      },
+      {
+        "diagram": {
+          "type": "flowchart",
+          "mermaid_code": "graph TD\n  A[What is the primary access pattern?] -->|Known identifier| B[Key‑Value Store]\n  A -->|Read/write whole aggregates with field queries| C[Document Database]\n  A -->|Write huge streams, read by key ranges or time| D[Wide‑Column Store]\n  A -->|Complex relationships & traversals| E[Graph Database]"
+        },
+        "heading": "Four Main Families of NoSQL Databases",
+        "examples": [
+          {
+            "description": "Shopping cart caching",
+            "illustration": "A key‑value store can keep a user’s shopping cart as a value keyed by the session ID, allowing instant retrieval and updates."
+          },
+          {
+            "description": "Order document with line items",
+            "illustration": "In a document database, an order document contains an array of line‑item objects, so the entire order can be read or written in one operation without joins."
+          },
+          {
+            "description": "IoT sensor time series",
+            "illustration": "A wide‑column store can store each sensor’s readings as rows keyed by device ID, with columns for timestamps, enabling efficient range scans over time."
+          },
+          {
+            "description": "Friend‑of‑friend query",
+            "illustration": "A graph database can quickly find all friends of a user’s friends by traversing edges, a task that would require multiple self‑joins in SQL."
+          }
+        ],
+        "formulas": [],
+        "definitions": [
+          {
+            "term": "Key‑Value Store",
+            "definition": "A database where each item is a simple key mapped to an opaque value; operations are get, put, and delete."
+          },
+          {
+            "term": "Document Database",
+            "definition": "A database that stores semi‑structured documents (e.g., JSON) and allows indexing and querying on individual fields."
+          },
+          {
+            "term": "Wide‑Column Store",
+            "definition": "A database that groups columns into families per row key, allowing flexible schemas and efficient writes and range reads."
+          },
+          {
+            "term": "Graph Database",
+            "definition": "A database that models data as nodes and edges, both of which can have properties, enabling fast relationship traversals."
+          }
+        ],
+        "explanation": "NoSQL databases are grouped into four primary families, each optimized for a different data access pattern. Key‑value stores treat data as an opaque value associated with a unique key; operations are limited to get, put, and delete. Because the system does not inspect the value, these stores are extremely fast, scale easily by hashing keys, and are ideal for caching, user sessions, shopping carts, and feature flags. Document databases store structured documents—typically JSON or BSON—so the database can index and query individual fields. Documents can embed arrays and sub‑objects, allowing an entire order with line items to be retrieved in a single read, eliminating joins. They excel at content management, product catalogs, and user profiles. Wide‑column (or column‑family) stores organize data by row key, with each row containing flexible column families that may differ between rows. This model is optimized for high‑volume writes and range scans, making it suitable for time‑series data, event logs, IoT sensor streams, and large‑scale messaging. It is important not to confuse wide‑column stores with columnar analytical databases used in data warehouses; the former are write‑optimized, the latter are read‑optimized for analytics. Graph databases represent data as nodes and edges, both of which can hold properties. Relationships are first‑class, enabling fast traversals such as finding friends‑of‑friends or shortest paths, which would require many self‑joins in a relational system. Graphs are used for social networks, recommendation engines, fraud detection, and knowledge graphs. When choosing a NoSQL solution, ask how the application accesses data: known identifiers point to key‑value, whole aggregates with field queries point to document, massive streams with range reads point to wide‑column, and relationship‑heavy queries point to graph. Key‑value, document, and wide‑column stores are often called aggregate‑oriented because they store a cluster of related data as a unit, simplifying distribution. Graph databases are relationship‑oriented and harder to partition.",
+        "instructor_emphasis": [
+          "Four main families of NoSQL databases",
+          "Key‑value, document, wide‑column, and graph each suit a different access pattern",
+          "Key‑value, document and wide‑column are aggregate‑oriented",
+          "Graph databases are relationship‑oriented and harder to partition",
+          "Choose based on how the application accesses data"
+        ],
+        "common_misconceptions": [
+          "Confusing wide‑column stores with columnar analytical databases",
+          "Assuming graph databases are easy to partition like key‑value stores",
+          "Believing that a key‑value store can query inside the stored value"
+        ]
+      }
+    ],
+    "revision_summary": "Eventual consistency alone can cause visible glitches; stronger models—causal, read‑your‑writes, session, monotonic reads, and monotonic writes—provide predictable behavior, and combining them yields sensible sessions. The R+W>N rule ensures every read overlaps the latest write. NoSQL databases fall into four families: key‑value (fast key lookups, caching), document (JSON‑like records with field queries, avoiding joins), wide‑column (flexible rows for massive writes and range reads, ideal for time‑series), and graph (nodes and edges for relationship‑heavy queries). Selecting the right type depends on whether access is by known identifier, whole aggregates, streaming ranges, or complex relationships.",
+    "learning_objectives": [
+      "Explain why eventual consistency alone can be problematic for user‑facing applications",
+      "Identify and describe causal, read‑your‑writes, session, monotonic read, and monotonic write consistency models",
+      "Understand how consistency guarantees can be combined and how R+W>N provides strong reads",
+      "Differentiate the four main NoSQL database families and match them to common application access patterns",
+      "Apply a decision process to choose the right NoSQL type for a given scenario"
+    ],
+    "questions_and_answers": []
+  },
+  "syllabus_mappings": [
+    {
+      "topic_title": "The Relational Database Revolution with SQL",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Design Limitations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Impedance Mismatch",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Schema Evolution",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Scalability",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Motivations for Not Just/No SQL (NoSQL) Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Management with Distributed Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "SQL Versus NoSQL Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "The CAP Theorem",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "ACID and BASE",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Eventual Consistency",
+      "status": "covered",
+      "confidence": 0.99,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "First, the types of eventual consistency, because \"eventually\" alone is too weak to build applications on.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 138
+        },
+        {
+          "text": "Causal consistency. If one operation could have caused another, every node sees them in that order.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 707
+        },
+        {
+          "text": "Read-your-writes consistency. After you write a value, your own later reads will always see that write or a newer one.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1156
+        },
+        {
+          "text": "Session consistency. This is read-your-writes within a session: as long as the client keeps the same session, it sees its own writes.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1509
+        },
+        {
+          "text": "Read-your-writes plus monotonic reads plus monotonic writes gives a session that behaves sensibly for one user, while replicas still converge in the background.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2518
+        }
+      ]
+    },
+    {
+      "topic_title": "Types of NoSQL Databases",
+      "status": "mentioned",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Second, the four main types of NoSQL databases.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 245
+        }
+      ]
+    },
+    {
+      "topic_title": "From Arrays to Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Essential Features of Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of keys",
+      "status": "partially_covered",
+      "confidence": 0.85,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "easy to partition by hashing the key",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3258
+        }
+      ]
+    },
+    {
+      "topic_title": "Characteristics of values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modeling Terms for Key-Value Databases",
+      "status": "mentioned",
+      "confidence": 0.7,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "keys and values that define them.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5912
+        }
+      ]
+    },
+    {
+      "topic_title": "Key Architecture and Implementation terms",
+      "status": "partially_covered",
+      "confidence": 0.8,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "easy to partition by hashing the key",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3258
+        },
+        {
+          "text": "keys and values that define them.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5912
+        }
+      ]
+    },
+    {
+      "topic_title": "Designing Structured Values",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limitations of Key-Value Databases",
+      "status": "covered",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "The limitation is that you can only look things up by key, unless the store adds secondary features.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3397
+        }
+      ]
+    },
+    {
+      "topic_title": "Design Patterns for Key-Value Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Redis database",
+      "status": "mentioned",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Examples: Redis, Amazon DynamoDB, Riak.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 3357
+        }
+      ]
+    },
+    {
+      "topic_title": "Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Case Study: Key-Value Databases for Mobile Application Configuration",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Document Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Mongo DB",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Collections",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Basic operations on collections (CRUD)",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Find operation",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Sorting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Limiting",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Aggregate operations: Aggregation pipeline",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Combining aggregate operators",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Partitions",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Vertical Partitioning",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Horizontal Partitioning or Sharding",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Separating Data with Shard Keys",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "mentioned",
+      "confidence": 0.88,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Without it, refreshing a page could show you a newer version of a document and then an older one, as if time went backwards, because each refresh hit a different replica.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1988
+        }
+      ]
+    },
+    {
+      "topic_title": "Distributing Data with a Partitioning Algorithm",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Data Modelling and Query Processing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "De-Normalization",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Query Processor",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Distributed Consistency",
+      "status": "covered",
+      "confidence": 0.95,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Good afternoon. We finished last time with BASE and eventual consistency: if writes stop, replicas eventually agree.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 0
+        },
+        {
+          "text": "Read-your-writes plus monotonic reads plus monotonic writes gives a session that behaves sensibly for one user, while replicas still converge in the background.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2518
+        }
+      ]
+    },
+    {
+      "topic_title": "Joins",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Column Family Databases",
+      "status": "mentioned",
+      "confidence": 0.6,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "If you write enormous streams and read by key ranges or time, wide-column.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 5039
+        }
+      ]
+    },
+    {
+      "topic_title": "Google Big Table",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Differences and Similarities to Key-Value and Document Databases",
+      "status": "partially_covered",
+      "confidence": 0.8,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "If every access is by a known identifier, key-value.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4884
+        },
+        {
+          "text": "If you read and write whole aggregates like an order or a profile and need to query fields, document.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 4937
+        }
+      ]
+    },
+    {
+      "topic_title": "Architectures Used in Column Family Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cassandra Architecture: Peer-to-Peer",
+      "status": "mentioned",
+      "confidence": 0.85,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Some databases, such as Cassandra, let you tune consistency per query by choosing how many replicas must acknowledge a read or a write.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2679
+        }
+      ]
+    },
+    {
+      "topic_title": "Commit Log",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Bloom Filter",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Consistency Level",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Some databases, such as Cassandra, let you tune consistency per query by choosing how many replicas must acknowledge a read or a write.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2679
+        }
+      ]
+    },
+    {
+      "topic_title": "Processes and Protocols",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "mentioned",
+      "confidence": 0.88,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Without it, refreshing a page could show you a newer version of a document and then an older one, as if time went backwards, because each refresh hit a different replica.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1988
+        }
+      ]
+    },
+    {
+      "topic_title": "Anti-Entropy",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Gossip Protocol",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Hinted Handoff",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Handling of deletion",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "When to Use Column Family",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Family Database Terminology – Key space",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Row Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Column Families – Cassandra",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CQL Queries",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary Key and Clustering Key",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "CRUD operations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cluster",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Partition",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Replication",
+      "status": "mentioned",
+      "confidence": 0.88,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Without it, refreshing a page could show you a newer version of a document and then an older one, as if time went backwards, because each refresh hit a different replica.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 1988
+        }
+      ]
+    },
+    {
+      "topic_title": "Consistency levels",
+      "status": "covered",
+      "confidence": 0.96,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": [
+        {
+          "text": "Some databases, such as Cassandra, let you tune consistency per query by choosing how many replicas must acknowledge a read or a write.",
+          "end_time": null,
+          "start_time": null,
+          "transcript_offset": 2679
+        }
+      ]
+    },
+    {
+      "topic_title": "Guidelines for Designing Tables",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Indexing",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Primary and Secondary Index",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Introduction to Graph Databases",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "What Is a Graph?",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": true,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graphs and Network Modeling",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Advantages of Graph Database",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Elements of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Operations on Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Properties of Graphs and Nodes",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Types of Graphs",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Graph Design",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Neo4J",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    },
+    {
+      "topic_title": "Cypher Query Language: Creating, Removing and Querying Nodes and Relations",
+      "status": "not_covered",
+      "confidence": 0.0,
+      "explanation": null,
+      "needs_review": false,
+      "evidence": []
+    }
+  ]
+}
