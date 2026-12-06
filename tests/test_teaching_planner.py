@@ -185,6 +185,12 @@ def test_a_failing_model_still_produces_an_editable_plan(monkeypatch):
     assert proposal.classes
     assert proposal.basis["allocation"] == "deterministic"
     assert any("without a teaching model" in line for line in proposal.assumptions)
+    # The teacher asked for the model, so the plan says it failed.
+    assert any("could not be reached" in line for line in proposal.assumptions)
+
+    # Choosing syllabus order on purpose is not reported as a failure.
+    chosen = planner.propose_plan(course, topics, [unit], use_model=False)
+    assert not any("could not be reached" in line for line in chosen.assumptions)
 
 
 # --------------------------------------------------------------------------- #

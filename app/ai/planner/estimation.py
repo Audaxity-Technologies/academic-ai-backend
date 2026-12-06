@@ -418,6 +418,14 @@ def propose_plan(course, topics, units, holidays: set[date] | None = None,
     if draft is None:
         draft = allocate_deterministically(budgets, slot_minutes)
         source = "deterministic"
+        if use_model:
+            # The teacher asked for the model; say it failed rather than let the
+            # plan read as though grouping in syllabus order was their choice.
+            assumptions.append(
+                "The teaching model could not be reached or gave an unusable answer, "
+                "so this plan fell back to syllabus order. Propose a new plan later to "
+                "have the model group the topics."
+            )
 
     classes: list[ClassProposal] = []
     for item in draft.classes:
