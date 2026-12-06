@@ -140,7 +140,7 @@ Every `GET /institutions/{id}/…` route called as a coaching student, teacher a
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
-## Frontend ownership pass (2026-12-06, cycles 15–30)
+## Frontend ownership pass (2026-12-06, cycles 15–37)
 
 The user added a frontend mission: inspect every page for every role in the browser, fix what is broken or inconsistent, verify, commit and push one issue at a time. Walked the student (aspirant1), teacher (faculty), and institution owner (director) journeys on the demo stack, plus a phone (375 px), tablet (768 px) and desktop sweep. Each fix was checked in the browser after the change.
 
@@ -204,6 +204,36 @@ The user added a frontend mission: inspect every page for every role in the brow
 ### Cycle 30 — disabled buttons showed a "busy" cursor
 - `button:disabled` used `cursor: wait`, so every unavailable action looked like it was loading. Now `not-allowed` with reduced opacity. Frontend `d19b3aa`.
 
+### Cycle 31 — course forms kept a stale message
+- After a refused save (end date before start) the error stayed while the teacher corrected the form, and again when the browser's own checks blocked the next submit. The delivery settings and new-course forms clear the error (and "saved") on the next edit. Verified with every write request blocked in the page. Frontend `3604b30`.
+
+### Cycle 32 — the plan's topic editor offered another syllabus version *(backend + frontend)*
+- **Issue.** On the demo course the approved plan was built from syllabus version `a74d…`, but a newer version `2bc1…` had been confirmed since. The editor listed the newer version's topics: every class showed no topics ticked (0 of 171 allocated topics matched), and any addition was refused with a list of raw ids, because `set_class_topics` only accepts the plan's version.
+- **Fix.** `plannable-topics` answers with the current plan's version (the confirmed one when there is no plan) and adds `active_syllabus_document_id`. The plan page says when the plan follows an earlier syllabus and how to plan from the current one. Plannable topics are fetched only once a plan exists, which also removes the 409 logged on courses without a confirmed syllabus. The SQLite test schema now mirrors the partial one-active-version index (`sqlite_where`), so tests can hold two versions.
+- **Verified.** Class 1's three topics show ticked (93 topics from the plan's version); notice shown on the demo plan. Two new tests fail without the fix.
+- **Commits** backend `4d0df45`, frontend `a015db2`.
+
+### Cycle 33 — class pages called taught topics "missed" *(backend + frontend)*
+- **Issue.** Class delivery joined a lecture's syllabus mappings across every version. Demo lectures 2–5 were aligned only to the newer version, so class 2 reported "Schema Evolution" missed while listing "Schema Evolution" as taught beyond the plan (same topic, other version).
+- **Fix.** Only evidence against the plan's own version is compared. When the linked lectures were aligned only to another version, the report says so (`comparable: false`), lists nothing as missed or extra, and says whether to re-plan from the current syllabus or retry the lecture's alignment. The class page shows that explanation instead of "0/3 evidenced".
+- **Verified.** Demo class 1 is compared within its version (no duplicate extras); classes 2–5 explain the mismatch. Two new tests fail without the fix.
+- **Commits** backend `2d6dbbd`, frontend `0f64f2d`.
+- **Left for the teacher:** on the demo course, classes 2–5 can be compared again only after a plan from the current syllabus is approved (or the lectures are realigned to the plan's version, which needs AI).
+
+### Cycle 34 — all-number dates
+- Ten places printed "12/6/2026, 12:45:52 AM" (one forced en-IN, "6/12/2026"): day and month swap between readers. Shared `shownDate()` / `shownDateTime()` spell out the month, drop seconds and keep calendar dates on their own day in every time zone. Unit tests. Frontend `93c095e`.
+
+### Cycle 35 — a missing course offered tabs, or a retry that cannot work
+- The teacher's course page drew its tabs and "Notes and students" under a raw "Course not found"; the student course page offered "Try again" for a 404. Both say the course is not available and lead back to My courses. The class page no longer repeats the API's "Planned class not found." above its own explanation. Frontend `371f802`.
+
+### Cycle 36 — validator wording reached the sign-in form
+- "someone@gmail" (the browser accepts it) showed "email: value is not a valid email address: The part after the @-sign is not valid…". The shared API error formatter now writes the common cases as instructions ("Enter a valid email address, such as name@example.com.", "Password needs at least 8 characters.", "Name is required.") and keeps other messages under a readable field name. Unit tests. Frontend `1eb46b9`.
+
+### Cycle 37 — class lists skipped heading levels
+- Plan and Classes tab rows were h4 under an h2, and the class quick panel's labels h5. Now h3 and h4, styled by class so the generic `.student-section h3` rule does not change them. `dark.css` regenerated from its sources (it was missing the phone shortcut grid's dark border; the hand-written copy, which the generator remapped twice, is removed). Frontend `3e92a8b`.
+
+Also: `HTTP_422_UNPROCESSABLE_ENTITY` (deprecated) replaced by the current name, same status code — backend `0e8336e`.
+
 ### Teacher write workflows checked on a throwaway database
 Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 8001 and frontend on 5174, generated test accounts only:
 - Account: name change and password change (cycle 24).
@@ -215,6 +245,13 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - Not checked: recording or uploading a lecture and a successful companion answer — AI providers were unavailable all day (`ProvidersUnavailable`).
 
 ### Checked in this pass, no change needed
+- Unknown address: a proper 404 page. Missing note and class: clear "not available" pages.
+- Sign-in and sign-up: every field labelled with the right autocomplete; no overflow at 375 px; a wrong account gets "Invalid email or password" without signing anyone out.
+- Accessibility sweep (16 pages, all three roles): no unnamed buttons or links, no unlabelled fields, no images without alt text, no duplicate ids, one h1 per page, no skipped heading levels after cycle 37.
+- Muted text in dark mode is about 9:1 against its background and visibly dimmer than headings (backlog item closed).
+- The notes reader's table of contents scrolls sideways on phones by design.
+- The student's "New lecture: dup test" notification was delivered at 14:16 IST, before the cycle 15 fix (14:21); it is an old row, not a regression. Real data left as is.
+- `/plan` still answers 404 for "no plan yet" (the API's documented answer, handled quietly by the page; the browser itself logs it).
 - No horizontal overflow at 375 px on any teacher, institution, student or public page after cycle 22. No console errors on fresh loads (the errors seen were dev-server reload artefacts).
 - The landing header wrap seen once at ~800 px did not reproduce at 768 or 800 px (a hidden-pane rendering artefact).
 
@@ -222,20 +259,18 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - **Plan rationale contradicts the plan.** "How this plan was made" on the demo plan says 45 lecture sessions plus revision and assessment (50 in all); the approved plan has 36. AI correctness: the notes should be regenerated or checked against the saved plan.
 - **Password change does not end other sessions** (stateless JWTs, no revocation). Fine for now; worth a token version column later.
 - ~~Classes 4 and 5 marked held with future dates~~ — checked: only the teacher (or the seed) marks a class held, and holding a class before its planned date is legitimate (it was taught early). No change.
-- **Delivery settings form** keeps showing an earlier error message when the browser's own validation blocks the next submit.
-- **"No plan yet" logs 404/409 in the console** on courses without a plan; expected API answers, but noisy.
 - **Teacher "Student view"** is the student pages under the teacher's own permissions, so drafts appear; a true preview needs backend support.
 
 ## Tests run (latest results)
-- Backend: `uv run --no-sync --with pytest python -m pytest -q` → 556 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
-- Frontend: `npx vitest run` → 16 passed; `npx tsc --noEmit` clean; `npm run build` passes.
+- Backend: `uv run --no-sync --with pytest python -m pytest -q` → 560 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
+- Frontend: `npx vitest run` → 24 passed; `npx tsc --noEmit` clean; `npm run build` passes.
 
 ## Known failures
 - `test_lecture_voice` (missing `soundfile`), pre-existing.
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 30 (backend `346584e`, frontend `d19b3aa`).
+- Last completed: cycle 37 (backend `2d6dbbd`, frontend `3e92a8b`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
-- Next task: continue the frontend pass — the delivery settings form's stale error, the quiet "no plan yet" handling, then the remaining backlog. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
+- Next task: continue the frontend pass from the "Found, not fixed yet" list above (plan rationale vs plan, Student view showing drafts, password change not ending other sessions). Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
