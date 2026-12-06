@@ -159,6 +159,11 @@ def test_the_student_journey_is_private_and_honest(monkeypatch):
             keys = {row.event_key for row in delivered}
             assert f"note:{live.id}" in keys
             assert f"note:{draft.id}" not in keys
+            # A lecture a student cannot open is not announced either (it showed a
+            # draft's title and linked to a page that did not list it), and one
+            # whose notes were just announced is not announced twice.
+            assert f"lecture:{draft_lecture.id}" not in keys
+            assert f"lecture:{live_lecture.id}" not in keys
 
             for _ in range(3):
                 assert notices.refresh(db, ada) == 0

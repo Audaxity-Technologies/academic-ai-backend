@@ -107,18 +107,29 @@ def collect(db, user, profile) -> list[dict]:
             })
 
     if LECTURE_ADDED in kinds:
+        # Only lectures a student can open: those whose notes are approved, which is
+        # what the student lecture list shows. Announcing every recorded lecture told
+        # students about drafts they could not see (and showed a draft's working
+        # title), with a link to a course page that did not list it. A lecture whose
+        # notes were just announced above is not announced a second time.
+        announced = {row["details"]["lecture_id"] for row in rows
+                     if row["kind"] == NOTE_APPROVED}
         lectures = db.execute(
-            select(Lecture.id, Lecture.title, Course.id, Course.name)
+            select(Lecture.id, Lecture.title, Note.id, Course.id, Course.name)
+            .join(Note, Note.lecture_id == Lecture.id)
             .join(Course, Course.id == Lecture.course_id)
-            .where(Lecture.course_id.in_(course_ids))
+            .where(Lecture.course_id.in_(course_ids),
+                   Note.status == NoteStatus.APPROVED)
             .order_by(Lecture.created_at.desc()).limit(5)
         ).all()
-        for lecture_id, lecture_title, course_id, course_name in lectures:
+        for lecture_id, lecture_title, note_id, course_id, course_name in lectures:
+            if str(lecture_id) in announced:
+                continue
             rows.append({
                 "kind": LECTURE_ADDED, "event_key": f"lecture:{lecture_id}",
                 "course_id": course_id, "title": f"New lecture: {lecture_title}",
                 "body": course_name,
-                "link": links.course_tab(course_id, "materials"),
+                "link": links.note(note_id),
                 "details": None,
             })
 
