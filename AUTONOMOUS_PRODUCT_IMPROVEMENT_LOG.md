@@ -39,7 +39,7 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 4d. ~~"Could not be made last time"~~ — fixed in cycle 9.
 4e. ~~Extraction failure says "Check the server log"~~ — fixed in cycle 9.
 5. ~~Institution journey~~ — walked in cycles 12–13 (one leak fixed).
-6. **Frontend has no automated tests.** *(maintainability)*
+6. **Frontend tests: started** — Vitest 4 + 9 API-client tests (cycle 14). Next candidates: `lib/speech.ts`, syllabus/plan view helpers. *(maintainability)*
 7. **Tutor latency** — warm answers ~8 s, first answers after new lectures up to 57 s. *(performance)*
 8. **Node 20 vs React Router's > 22.22 requirement** warns on every build. *(tooling)*
 
@@ -130,20 +130,26 @@ A second backend (port 8001) and frontend (port 5174) ran against a throwaway da
 ### Within-institution access sweep (no further change needed)
 Every `GET /institutions/{id}/…` route called as a coaching student, teacher and owner: people and settings refuse students and teachers (403); groups, courses, campuses and overview return empty or scope-restricted data to them; the institution profile and academic years are shared, which is appropriate.
 
+### Cycle 14 — first frontend unit tests
+- **Issue.** No automated frontend tests, so fixes like cycle 1's could regress unnoticed.
+- **Change.** Vitest 4 (newest line supporting Node 20 + Vite 8), `npm test`, separate `vitest.config.ts`; `app/lib/api/client.test.ts` (9 tests: timeout wording for GET vs POST, caller abort, server message passthrough, validation errors, non-JSON fallback, 204).
+- **Verified.** 9 pass; breaking the POST wording or caller-abort handling fails 2. `tsc` clean, build passes.
+- **Commit** frontend `2d8a77f`.
+
 ### Checked and sound in this walk
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
 ## Tests run (latest results)
 - Backend: `uv run --with pytest python -m pytest -q` → 547 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
-- Frontend: `npx tsc --noEmit` clean; `npm run build` passes. No automated frontend test suite exists.
+- Frontend: `npm test` → 9 passed; `npx tsc --noEmit` clean; `npm run build` passes.
 
 ## Known failures
 - `test_lecture_voice` (missing `soundfile`), pre-existing.
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 13 (backend `3fb22a4`, frontend `071cefb`).
+- Last completed: cycle 14 (backend `3fb22a4`, frontend `2d8a77f`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
 - Next task: backlog 3 (lecture processing in the background with status polling) — the largest remaining reliability item; re-check lecture recording and a successful companion answer once Groq has capacity.
