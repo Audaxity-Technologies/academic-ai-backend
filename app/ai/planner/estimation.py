@@ -467,7 +467,12 @@ def propose_plan(course, topics, units, holidays: set[date] | None = None,
                 "Flagged as likely to need more time than budgeted: "
                 + "; ".join(flagged[:10]) + "."
             )
-    assumptions.extend(note[:500] for note in draft.notes)
+    # The model's notes are its own commentary. Its counts are not checked (one
+    # said "45 lecture sessions ... total 50" about a plan of 36), so they are
+    # marked as the model's and never read as the planner's own statements. The
+    # fallback allocator's notes are the system's and stay unmarked.
+    prefix = "Teaching model's note: " if source == "ai" else ""
+    assumptions.extend(f"{prefix}{note[:500]}" for note in draft.notes)
 
     return PlanProposal(
         classes=classes,

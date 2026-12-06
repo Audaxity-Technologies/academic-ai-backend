@@ -314,9 +314,13 @@ def test_proposed_plan_is_a_draft_until_the_teacher_approves_it(client, monkeypa
         "2027-01-04", "2027-01-06", "2027-01-08"
     ]
     assert "2027-01-13" not in [item["scheduled_on"] for item in plan["classes"]]
-    # The model's warning reaches the teacher rather than being swallowed.
-    assert any("two sessions" in line for line in plan["assumptions"])
-    assert any("Relational algebra" in line for line in plan["assumptions"])
+    # The model's warning reaches the teacher rather than being swallowed, marked
+    # as the model's: its own counts are not checked and have contradicted the
+    # plan it produced.
+    assert "Teaching model's note: Relational algebra usually needs two sessions "         "in practice." in plan["assumptions"]
+    # What the system itself states is not attributed to the model.
+    assert not any(line.startswith("Teaching model's note:") and "syllabus" in line
+                   and "hours" in line for line in plan["assumptions"])
 
     approved = client.post(f"/api/v1/teaching/courses/{course_id}/plan/approve")
     assert approved.status_code == 200
