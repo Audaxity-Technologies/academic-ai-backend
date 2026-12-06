@@ -15,6 +15,7 @@ sys.modules.setdefault("sentence_transformers", embedding_module)
 
 from app.rag import service as rag_service
 from app.rag.chunker import build_note_chunks, build_transcript_chunks
+from app.services import course_service
 from app.services.course_service import CourseService
 
 
@@ -182,7 +183,7 @@ def test_an_institution_course_cannot_enrol_a_student_from_elsewhere():
         service.enroll_student(course.id, student.email, teacher)
     # Same answer as an unknown email, so it does not reveal that the account exists.
     assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == "Student not found"
+    assert exc_info.value.detail == course_service.STUDENT_NOT_FOUND
     assert course.students == []
 
 

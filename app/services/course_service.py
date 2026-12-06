@@ -24,6 +24,13 @@ DELIVERY_FIELDS = (
 )
 
 
+# Said to the teacher, so it says what to do next. The same words cover an unknown
+# email, a non-student account and someone from another institution, so the answer
+# still reveals nothing about who has an account.
+STUDENT_NOT_FOUND = ("No student who can join this course uses that email. Check the "
+                     "address, or ask the student to sign up with it first.")
+
+
 class CourseService:
     def __init__(self, db: Session):
         self.db = db
@@ -156,7 +163,7 @@ class CourseService:
         ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Student not found",
+                detail=STUDENT_NOT_FOUND,
             )
 
         if not any(enrolled.id == student.id for enrolled in course.students):
