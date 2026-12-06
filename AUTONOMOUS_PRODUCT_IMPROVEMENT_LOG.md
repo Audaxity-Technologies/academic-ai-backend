@@ -140,16 +140,70 @@ Every `GET /institutions/{id}/…` route called as a coaching student, teacher a
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
+## Frontend ownership pass (2026-12-06, cycles 15–24)
+
+The user added a frontend mission: inspect every page for every role in the browser, fix what is broken or inconsistent, verify, commit and push one issue at a time. Walked the student (aspirant1), teacher (faculty), and institution owner (director) journeys on the demo stack, plus a phone (375 px), tablet (768 px) and desktop sweep. Each fix was checked in the browser after the change.
+
+### Cycle 15 — students were told about lectures they could not open *(backend)*
+- **Issue.** The student notification list showed "New lecture: dup test", the teacher's draft, linking to a course page that did not list it (students only see lectures with approved notes).
+- **Fix.** New-lecture notices cover only lectures with approved notes, link to those notes, and skip lectures whose notes were announced in the same pass (`student_notification_service.collect`).
+- **Verified.** Postgres test extended (passes with the fix, fails without), on a throwaway database. Already-delivered rows are untouched.
+- **Commit** backend `5c9bfcd`.
+
+### Cycle 16 — percentages printed with two decimals
+- "26.14%" on teacher cards, syllabus panels and student progress. New `app/lib/format.ts` `shownPercent()` (whole numbers; never "0%" for a little progress or "100%" for nearly done; dash when missing), used at 16 sites, with unit tests. Frontend `147edd9`.
+
+### Cycle 17 — teachers dropped into student navigation
+- `/workspace/courses` listed a teacher's courses under student navigation as "Everything you are enrolled in"; it now redirects teachers to `/teach/courses`. The overview's "Elsewhere" panel said notes and enrolment "stay where they were"; it now names the Notes and students page and links to it. "Student view" no longer claims to show exactly what a student sees (the teacher also sees drafts). Frontend `531bf09`.
+
+### Cycle 18 — panel titles as loud as the page title
+- Panel `h2`s (syllabus, practice, flashcards, planner, teacher tools) came from the base sheet at 29 px against a 33 px page title. Inside the app they now use the section heading scale. Frontend `66a3c39`.
+
+### Cycle 19 — "Withdraw approval" was the primary button
+- On an approved note it was the filled primary action; now outlined. "Approve for students" stays primary on drafts. Frontend `3986ca9`.
+
+### Cycle 20 — tab titles and three mis-styled headings
+- The shells set the browser tab title from the page heading ("Demo Physics", "Class 6: …" instead of "Course", "Class workspace"); home pages use "Home" and "Teaching" rather than the greeting. The note page showed its title twice (a hiding rule stopped matching after a markup change). The teaching plan heading and "Raised about your courses" rendered as body text. Frontend `797f65b`, `cbe7ad5`.
+
+### Cycle 21 — delivery dashboard said a 6-day-old course was 93% through its term *(backend)*
+- **Issue.** Director's dashboard: "26% covered, 93% of term gone … 67% behind", a "needs attention" flag, while the course's own plan reported nothing behind. The course has its own dates (30 Nov – 22 Mar), but the window came only from its academic group, which had just a calendar year.
+- **Fix.** `delivery_repository._terms`: a course's own start and end dates come first; group term, then group year, remain the fallback.
+- **Verified live.** The same course now reads 5% of term elapsed and is no longer flagged. New test fails without the fix.
+- **Commit** backend `ad84e5d`.
+
+### Cycle 22 — the student home page scrolled sideways on phones
+- A later rule in `student-refresh.css` gave course cards a 380 px minimum column (398 px of content on a 375 px screen), outranking the phone override. Capped at the available width; shortcuts go two by two under 420 px. Frontend `bc215af`.
+
+### Cycle 23 — "of 1 courses"
+- The delivery headline counts now agree with their numbers (shared `plural()` helper). Frontend `03444a3`.
+
+### Cycle 24 — no way to change your name or password *(backend + frontend)*
+- **Issue.** Profile showed name and email read-only; no password change existed anywhere. The API accepted a one-letter password at registration (only the form asked for 8).
+- **Fix.** `PATCH /api/v1/users/me` (name), `POST /api/v1/users/me/password` (needs the current password; a wrong one is 400, not 401, so the interface does not sign the person out); passwords are 8–128 characters wherever set. Profile's "You" section opens a name form and a password form.
+- **Verified** on a throwaway database through the real frontend: name saved, tidied and shown in the top bar at once; confirmation mismatch caught; wrong current password shown and still signed in; after a real change only the new password signs in; a 3-character registration is refused (422). Generated test passwords only, never shown.
+- **Commits** backend `4ab2bd1`, frontend `eb2a741`.
+
+### Checked in this pass, no change needed
+- No horizontal overflow at 375 px on any teacher, institution, student or public page after cycle 22. No console errors on fresh loads (the errors seen were dev-server reload artefacts).
+- The landing header wrap seen once at ~800 px did not reproduce at 768 or 800 px (a hidden-pane rendering artefact).
+
+### Found, not fixed yet (backlog)
+- **Lecture numbers differ by role.** The teacher's list counts drafts, so the student's "Lecture 5" is the teacher's "Lecture 6". Needs a stable sequence from the backend (or numbering only approved lectures for both).
+- **Plan rationale contradicts the plan.** "How this plan was made" on the demo plan says 45 lecture sessions plus revision and assessment (50 in all); the approved plan has 36. AI correctness: the notes should be regenerated or checked against the saved plan.
+- **Password change does not end other sessions** (stateless JWTs, no revocation). Fine for now; worth a token version column later.
+- **Classes 4 and 5 are marked held with future dates** (7 and 9 Dec) on the demo course, probably from earlier lecture linking. Check whether linking a lecture to a future class should mark it held.
+- **Teacher "Student view"** is the student pages under the teacher's own permissions, so drafts appear; a true preview needs backend support.
+
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 547 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
-- Frontend: `npm test` → 9 passed; `npx tsc --noEmit` clean; `npm run build` passes.
+- Backend: `uv run --with pytest python -m pytest -q` → 555 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
+- Frontend: `npm test` → 13 passed; `npx tsc --noEmit` clean; `npm run build` passes.
 
 ## Known failures
 - `test_lecture_voice` (missing `soundfile`), pre-existing.
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 14 (backend `3fb22a4`, frontend `2d8a77f`).
+- Last completed: cycle 24 (backend `4ab2bd1`, frontend `eb2a741`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
-- Next task: backlog 3 (lecture processing in the background with status polling) — the largest remaining reliability item; re-check lecture recording and a successful companion answer once Groq has capacity.
+- Next task: continue the frontend pass — the lecture numbering mismatch, then the remaining teacher workflows that write data (prepare and record a lecture, edit notes, enrol students) on a throwaway database. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once Groq has capacity.
