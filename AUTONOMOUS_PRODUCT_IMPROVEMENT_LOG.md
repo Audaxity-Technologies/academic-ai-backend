@@ -140,7 +140,7 @@ Every `GET /institutions/{id}/…` route called as a coaching student, teacher a
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
-## Frontend ownership pass (2026-12-06, cycles 15–24)
+## Frontend ownership pass (2026-12-06, cycles 15–30)
 
 The user added a frontend mission: inspect every page for every role in the browser, fix what is broken or inconsistent, verify, commit and push one issue at a time. Walked the student (aspirant1), teacher (faculty), and institution owner (director) journeys on the demo stack, plus a phone (375 px), tablet (768 px) and desktop sweep. Each fix was checked in the browser after the change.
 
@@ -183,27 +183,59 @@ The user added a frontend mission: inspect every page for every role in the brow
 - **Verified** on a throwaway database through the real frontend: name saved, tidied and shown in the top bar at once; confirmation mismatch caught; wrong current password shown and still signed in; after a real change only the new password signs in; a 3-character registration is refused (422). Generated test passwords only, never shown.
 - **Commits** backend `4ab2bd1`, frontend `eb2a741`.
 
+### Cycle 25 — lecture numbers differed by role *(backend + frontend)*
+- **Issue.** The teacher's lecture list counted drafts, so the student's "Lecture 5" was the teacher's "Lecture 6". The study companion used a third order (by recording time only), so "explain lecture 3" could mean a different lecture from the one the notes page called Lecture 3.
+- **Fix.** One rule everywhere: teaching order is the planned class date when the lecture is linked to a class, else when it was recorded; ties go to class sequence, then note creation. Only approved notes get a number. Drafts keep their place in the teacher's list, unnumbered, labelled "Draft" / "Not shared"; the heading counts what students can see. The companion uses the same rule (`tutor_service.teaching_order`).
+- **Verified.** Teacher and student pages show the same numbers on the demo course; unit tests on both sides (frontend `lecture-library.test.ts`, backend `test_lectures_are_numbered_by_the_notes_page_rule`) fail without the change.
+- **Commits** backend `c26c140`, frontend `389f6a7`.
+
+### Cycle 26 — the Notes and students page had no students
+- The teacher's course page linked from "Notes and students" opened on notes, with a "Track" group (the student's practice and progress tools) where enrolment should be. Teachers now get a "Students" group: Enrolment and Class understanding. Enrolling an address already on the list is answered on the spot ("X is already enrolled."), success names the student, and the empty state says what to do. Frontend `b57d2cc`.
+
+### Cycle 27 — "Student not found" when enrolling *(backend)*
+- An unknown address returned a bare "Student not found". It now says no student who can join the course uses that address, and to check it or ask the student to sign up with it first. Backend `346584e` (restart the API to see it).
+
+### Cycle 28 — approval messages described a step that no longer exists
+- Approving, withdrawing and editing notes still told teachers to "prepare course search" — the companion rebuilds its index by itself since cycle 11. Messages now say what happens (students see the note; the companion uses it from the next question), the button reads "Update the AI tutor now", and the landing FAQ no longer mentions the old step. Frontend `3e6aed5`.
+
+### Cycle 29 — the teaching plan page built 10,736 menu options
+- Each topic row carried a full "move to class" list (36 classes × 298 topics). The list now fills when it is opened or focused, so the page renders without the wait. Adding a class explains that it has no date yet and how to fit it into the timetable. Frontend `d19b3aa`.
+
+### Cycle 30 — disabled buttons showed a "busy" cursor
+- `button:disabled` used `cursor: wait`, so every unavailable action looked like it was loading. Now `not-allowed` with reduced opacity. Frontend `d19b3aa`.
+
+### Teacher write workflows checked on a throwaway database
+Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 8001 and frontend on 5174, generated test accounts only:
+- Account: name change and password change (cycle 24).
+- Enrolment: unknown address, duplicate, remove with confirmation, re-enrol.
+- Notes: edit an approved note (goes back to draft, students lose it), approve again.
+- Delivery settings: an end date before the start is refused; minimum sessions per week is 1.
+- Teaching plan without AI: the demo course's confirmed syllabus was copied read-only into the throwaway course (`scratchpad/copy_syllabus.py`, then `confirm()` with the local embedding model), a plan was generated, approved, a class added, the remaining classes re-dated, a topic moved.
+- Class page: marked held, then not held.
+- Not checked: recording or uploading a lecture and a successful companion answer — AI providers were unavailable all day (`ProvidersUnavailable`).
+
 ### Checked in this pass, no change needed
 - No horizontal overflow at 375 px on any teacher, institution, student or public page after cycle 22. No console errors on fresh loads (the errors seen were dev-server reload artefacts).
 - The landing header wrap seen once at ~800 px did not reproduce at 768 or 800 px (a hidden-pane rendering artefact).
 
 ### Found, not fixed yet (backlog)
-- **Lecture numbers differ by role.** The teacher's list counts drafts, so the student's "Lecture 5" is the teacher's "Lecture 6". Needs a stable sequence from the backend (or numbering only approved lectures for both).
 - **Plan rationale contradicts the plan.** "How this plan was made" on the demo plan says 45 lecture sessions plus revision and assessment (50 in all); the approved plan has 36. AI correctness: the notes should be regenerated or checked against the saved plan.
 - **Password change does not end other sessions** (stateless JWTs, no revocation). Fine for now; worth a token version column later.
-- **Classes 4 and 5 are marked held with future dates** (7 and 9 Dec) on the demo course, probably from earlier lecture linking. Check whether linking a lecture to a future class should mark it held.
+- ~~Classes 4 and 5 marked held with future dates~~ — checked: only the teacher (or the seed) marks a class held, and holding a class before its planned date is legitimate (it was taught early). No change.
+- **Delivery settings form** keeps showing an earlier error message when the browser's own validation blocks the next submit.
+- **"No plan yet" logs 404/409 in the console** on courses without a plan; expected API answers, but noisy.
 - **Teacher "Student view"** is the student pages under the teacher's own permissions, so drafts appear; a true preview needs backend support.
 
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 555 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
-- Frontend: `npm test` → 13 passed; `npx tsc --noEmit` clean; `npm run build` passes.
+- Backend: `uv run --no-sync --with pytest python -m pytest -q` → 556 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
+- Frontend: `npx vitest run` → 16 passed; `npx tsc --noEmit` clean; `npm run build` passes.
 
 ## Known failures
 - `test_lecture_voice` (missing `soundfile`), pre-existing.
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 24 (backend `4ab2bd1`, frontend `eb2a741`).
+- Last completed: cycle 30 (backend `346584e`, frontend `d19b3aa`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
-- AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
-- Next task: continue the frontend pass — the lecture numbering mismatch, then the remaining teacher workflows that write data (prepare and record a lecture, edit notes, enrol students) on a throwaway database. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once Groq has capacity.
+- AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
+- Next task: continue the frontend pass — the delivery settings form's stale error, the quiet "no plan yet" handling, then the remaining backlog. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
