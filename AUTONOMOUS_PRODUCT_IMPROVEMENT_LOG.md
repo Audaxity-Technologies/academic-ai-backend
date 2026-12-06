@@ -291,3 +291,8 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
 - Next task: continue the frontend pass from the "Found, not fixed yet" list above. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
+
+### Cycle 41 — lecture processing moved to the background *(backend + frontend; backlog 3)*
+- Submitting a transcript or recording now answers 202 at once; notes are made in a background task (`app/services/lecture_processing.py`) and the page polls `GET /lectures/{id}`. Failures are stored in the new nullable `lectures.processing_error` column (migration `p2c3d4e5f6a7`, additive; tested down and up on a throwaway database), so an AI outage is named as one. A lecture left `processing` by a restart becomes a retryable failure. The duplicate guard is held until the background run ends.
+- Verified on a throwaway database through the real UI with note generation stubbed (AI down): POST 202, four polls, notes shown. Backend 569 passed + known failure; frontend 24 passed, tsc clean.
+- **Not finished:** the failure path in the browser was interrupted (session time limit); unit tests cover it. **Before restarting the demo API on this code, run `alembic upgrade head` on the demo database** (adds the column); the running demo API still has the previous code.

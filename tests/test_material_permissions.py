@@ -149,40 +149,107 @@ def test_review_invalidates_search_index(environment, monkeypatch):
     e.db.commit.assert_called_once()
 
 
-def test_transcript_processing_persists_verified_contract(environment, monkeypatch, tmp_path):
+def test_a_transcript_is_saved_and_queued_without_waiting_for_its_notes(environment, monkeypatch, tmp_path):
+    # Notes take minutes; the request only stores the transcript and answers 202,
+    # so no proxy timeout can cut it off mid-way.
     e = environment
-    debug, output = tmp_path / "debug_outputs", tmp_path / "outputs"
-    debug.mkdir(); output.mkdir()
-    monkeypatch.setattr(lectures, "DEBUG_DIR", debug)
-    monkeypatch.setattr(lectures, "OUTPUT_DIR", output)
-    monkeypatch.setattr(lectures, "generate_notes_from_transcript", lambda *args: e.content)
-    monkeypatch.setattr(lectures, "generate_pdf", lambda *args: None)
-    monkeypatch.setattr(lectures, "render_html", lambda *args: None)
-    monkeypatch.setattr(lectures, "run_lecture_alignment", lambda lecture_id: None)
-    lecture = SimpleNamespace(id=uuid4())
-    service = Mock()
-    service.create_lecture.return_value = lecture
-    monkeypatch.setattr(lectures, "LectureService", lambda db: service)
+    service, queued = _stub_submission(e, monkeypatch, tmp_path)
     response = e.client.post("/api/v1/lectures/transcript", json={"course_id": str(e.course.id), "title": "Transactions", "transcript": "A transaction is a unit of work."})
-    assert response.status_code == 200
-    assert response.json()["status"] == "completed"
-    assert response.json()["notes"]["title"] == "Transactions"
+    assert response.status_code == 202
+    body = response.json()
+    lecture = service.create_lecture.return_value
+    assert body["status"] == "processing" and body["lecture_id"] == str(lecture.id)
     service.save_transcript.assert_called_once()
-    service.save_note.assert_called_once()
-    service.mark_completed.assert_called_once_with(lecture)
+    service.save_note.assert_not_called()
     e.db.commit.assert_called_once()
+    assert [lecture_id for lecture_id, _ in queued] == [lecture.id]
 
 
-def test_processing_failure_does_not_return_success(environment, monkeypatch, tmp_path):
+def test_a_failed_run_says_why_and_is_not_aligned(monkeypatch, tmp_path):
+    from app.ai.llm.llm_client import PROVIDERS_UNAVAILABLE_MESSAGE, ProvidersUnavailable
+    from app.core.constants import LectureStatus
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript",
+                        Mock(side_effect=ProvidersUnavailable("every provider failed")))
+    lecture_processing.process(db, lecture.id)
+    assert lecture.status == LectureStatus.FAILED
+    # An outage is named as one, so the teacher waits rather than blames the input.
+    assert lecture.processing_error == PROVIDERS_UNAVAILABLE_MESSAGE
+    service.save_note.assert_not_called()
+    db.rollback.assert_called_once()
+    assert aligned == []
+
+
+def test_the_background_run_saves_the_notes_then_aligns(monkeypatch, tmp_path):
+    from app.core.constants import LectureStatus
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    content = {"title": "Transactions", "summary": "A unit of work.", "learning_objectives": [],
+               "sections": [], "questions_and_answers": [], "revision_summary": None}
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript", lambda *args: content)
+    lecture_processing.process(db, lecture.id)
+    service.save_note.assert_called_once()
+    assert service.save_note.call_args.kwargs["content"] == content
+    assert lecture.status == LectureStatus.COMPLETED
+    assert lecture.alignment_status == "pending" and lecture.processing_error is None
+    db.commit.assert_called()
+    assert aligned == [lecture.id]
+
+
+def test_the_background_entry_point_always_gives_the_claim_back(monkeypatch):
+    from contextlib import nullcontext
+    from app.services import lecture_processing, lecture_submissions
+    monkeypatch.setattr("app.database.session.SessionLocal", lambda: nullcontext(Mock()))
+    monkeypatch.setattr(lecture_processing, "process", Mock(side_effect=RuntimeError("boom")))
+    key = lecture_submissions.hold(uuid4(), "digest")
+    lecture_processing.run_lecture_processing(uuid4(), key)
+    assert key not in lecture_submissions._in_flight
+
+
+def test_a_lecture_left_processing_by_a_restart_becomes_a_failure_to_retry():
+    from datetime import timedelta
+    from app.core.constants import LectureStatus
+    from app.services import lecture_processing
+    def lecture(updated_at):
+        return SimpleNamespace(id=uuid4(), status=LectureStatus.PROCESSING,
+                               processing_error=None, updated_at=updated_at)
+    db = Mock()
+    orphan = lecture(lecture_processing.STARTED_AT - timedelta(minutes=1))
+    assert lecture_processing.reclaim_if_orphaned(db, orphan) is True
+    assert orphan.status == LectureStatus.FAILED
+    assert orphan.processing_error == lecture_processing.INTERRUPTED
+    # Submitted to this process and not started yet: left alone.
+    fresh = lecture(datetime.now(timezone.utc))
+    assert lecture_processing.reclaim_if_orphaned(db, fresh) is False
+    assert fresh.status == LectureStatus.PROCESSING
+    # Being worked on here: left alone, however long ago it was submitted.
+    running = lecture(lecture_processing.STARTED_AT - timedelta(minutes=1))
+    lecture_processing._running.add(running.id)
+    try:
+        assert lecture_processing.reclaim_if_orphaned(db, running) is False
+    finally:
+        lecture_processing._running.discard(running.id)
+
+
+def test_the_teacher_can_follow_a_lecture_s_processing(environment):
+    from app.core.constants import LectureSourceType, LectureStatus
     e = environment
-    debug = tmp_path / "debug_outputs"; debug.mkdir()
-    monkeypatch.setattr(lectures, "DEBUG_DIR", debug)
-    monkeypatch.setattr(lectures, "generate_notes_from_transcript", Mock(side_effect=RuntimeError("Provider unavailable")))
-    client = TestClient(e.app, raise_server_exceptions=False)
-    response = client.post("/api/v1/lectures/transcript", json={"course_id": str(e.course.id), "transcript": "Original lecture text."})
-    assert response.status_code == 500
-    e.db.rollback.assert_called_once()
-    e.db.commit.assert_not_called()
+    now = datetime.now(timezone.utc)
+    lecture = SimpleNamespace(
+        id=uuid4(), course_id=e.course.id, title="Transactions",
+        source_type=LectureSourceType.TRANSCRIPT, source_path=None, transcript_path=None,
+        pdf_path=None, html_path=None, debug_path=None, language=None,
+        status=LectureStatus.FAILED, processing_error="The AI service is busy.",
+        created_at=now, updated_at=now)
+    e.db.get.return_value = lecture
+    e.db.scalar.return_value = None
+    body = e.client.get(f"/api/v1/lectures/{lecture.id}").json()
+    assert body["status"] == "failed"
+    assert body["processing_error"] == "The AI service is busy."
+    assert body["note_id"] is None
+    e.user.role = UserRole.STUDENT
+    assert e.client.get(f"/api/v1/lectures/{lecture.id}").status_code == 403
 
 
 def test_edit_regenerates_files_and_returns_to_draft(environment, monkeypatch, tmp_path):
@@ -206,23 +273,39 @@ def test_edit_regenerates_files_and_returns_to_draft(environment, monkeypatch, t
     assert "Edited &lt;lecture&gt;" in rendered
 
 
-def test_audio_pipeline_saves_transcript_and_notes(environment, monkeypatch, tmp_path):
+def test_an_upload_is_stored_and_queued(environment, monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType
     e = environment
     folder = tmp_path / "uploads"; folder.mkdir()
     monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
-    monkeypatch.setattr(lectures, "process_lecture", lambda path: {"transcript": "Original spoken lecture", "notes": e.content, "pdf": "outputs/test.pdf", "html": "outputs/test.html", "debug_folder": "debug_outputs/test"})
-    monkeypatch.setattr(lectures, "run_lecture_alignment", lambda lecture_id: None)
-    service = Mock(); lecture = SimpleNamespace(id=uuid4()); service.create_lecture.return_value = lecture
-    monkeypatch.setattr(lectures, "LectureService", lambda db: service)
+    service, queued = _stub_submission(e, monkeypatch, tmp_path)
     response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id), "title": "Test lecture"}, files={"file": ("lecture.wav", b"test audio", "audio/wav")})
-    assert response.status_code == 200
-    assert response.json()["transcript"] == "Original spoken lecture"
-    service.save_note.assert_called_once()
-    service.save_transcript.assert_called_once()
-    service.mark_completed.assert_called_once_with(lecture)
+    assert response.status_code == 202
+    assert response.json()["status"] == "processing"
+    assert service.create_lecture.call_args.kwargs["source_type"] == LectureSourceType.AUDIO
+    assert len(queued) == 1
     saved = list(folder.iterdir())
     assert len(saved) == 1 and saved[0].name != "lecture.wav"
     assert saved[0].read_bytes() == b"test audio"
+
+
+def test_the_background_run_transcribes_audio_and_saves_both(monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType, LectureStatus
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    lecture.source_type = LectureSourceType.AUDIO
+    lecture.source_path = "uploads/lecture.wav"
+    content = {"title": "Spoken", "summary": "", "learning_objectives": [], "sections": [],
+               "questions_and_answers": [], "revision_summary": None}
+    monkeypatch.setattr(lecture_processing, "process_lecture", lambda path: {
+        "transcript": "Original spoken lecture", "notes": content, "pdf": "outputs/test.pdf",
+        "html": "outputs/test.html", "debug_folder": "debug_outputs/test"})
+    lecture_processing.process(db, lecture.id)
+    assert service.save_transcript.call_args.kwargs["content"] == "Original spoken lecture"
+    service.save_note.assert_called_once()
+    assert lecture.debug_path == "debug_outputs/test"
+    assert lecture.status == LectureStatus.COMPLETED
+    assert aligned == [lecture.id]
 
 
 def test_upload_rejects_invalid_type_and_blank_transcript(environment):
@@ -400,55 +483,71 @@ def test_course_notes_carry_their_lecture_and_planned_class(environment):
     assert item["lecture_recorded_at"].startswith("2026-12-02")
 
 
-def _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=None):
-    debug, output = tmp_path / "debug_outputs", tmp_path / "outputs"
-    debug.mkdir(exist_ok=True); output.mkdir(exist_ok=True)
+def _stub_submission(e, monkeypatch, tmp_path, release_claims=True):
+    """The submitting routes, with processing replaced by a record of what was queued."""
+    from app.services import lecture_submissions
+    debug = tmp_path / "debug_outputs"
+    debug.mkdir(exist_ok=True)
     monkeypatch.setattr(lectures, "DEBUG_DIR", debug)
-    monkeypatch.setattr(lectures, "OUTPUT_DIR", output)
-    monkeypatch.setattr(lectures, "generate_notes_from_transcript", notes or (lambda *args: e.content))
-    monkeypatch.setattr(lectures, "generate_pdf", lambda *args: None)
-    monkeypatch.setattr(lectures, "render_html", lambda *args: None)
-    monkeypatch.setattr(lectures, "run_lecture_alignment", lambda lecture_id: None)
     service = Mock()
-    service.create_lecture.return_value = SimpleNamespace(id=uuid4())
+    service.create_lecture.return_value = SimpleNamespace(id=uuid4(), debug_path=None)
     monkeypatch.setattr(lectures, "LectureService", lambda db: service)
-    return service
+    queued = []
+    def queue(lecture_id, claim_key=None):
+        queued.append((lecture_id, claim_key))
+        if release_claims and claim_key is not None:
+            lecture_submissions.release(claim_key)
+    monkeypatch.setattr(lectures, "run_lecture_processing", queue)
+    return service, queued
+
+
+def _processing_world(monkeypatch, tmp_path):
+    """A submitted transcript lecture and the background run's collaborators."""
+    from app.core.constants import LectureSourceType, LectureStatus
+    from app.services import lecture_processing
+    lecture = SimpleNamespace(id=uuid4(), status=LectureStatus.PROCESSING,
+                              source_type=LectureSourceType.TRANSCRIPT, source_path=None,
+                              debug_path=str(tmp_path / "debug"), title="Transactions",
+                              processing_error=None, alignment_status=None)
+    db = Mock()
+    db.get.return_value = lecture
+    db.scalar.return_value = SimpleNamespace(content="A transaction is a unit of work.")
+    service = Mock()
+    service.mark_completed.side_effect = lambda item: setattr(item, "status", LectureStatus.COMPLETED)
+    monkeypatch.setattr(lecture_processing, "LectureService", lambda db: service)
+    output = tmp_path / "outputs"; output.mkdir(exist_ok=True)
+    monkeypatch.setattr(lecture_processing, "OUTPUT_DIR", output)
+    monkeypatch.setattr(lecture_processing, "generate_pdf", lambda *args: None)
+    monkeypatch.setattr(lecture_processing, "render_html", lambda *args: None)
+    aligned = []
+    monkeypatch.setattr(lecture_processing, "run_lecture_alignment", aligned.append)
+    return lecture, db, service, aligned
 
 
 def test_a_transcript_already_in_the_course_is_not_processed_again(environment, monkeypatch, tmp_path):
     e = environment
-    generate = Mock(return_value=e.content)
-    service = _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=generate)
+    service, queued = _stub_submission(e, monkeypatch, tmp_path)
     e.db.scalar.return_value = "Transactions"  # an existing lecture's title
     response = e.client.post("/api/v1/lectures/transcript", json={"course_id": str(e.course.id), "transcript": "A transaction is a unit of work."})
     assert response.status_code == 409
     assert '"Transactions"' in response.json()["detail"]
-    generate.assert_not_called()
     service.create_lecture.assert_not_called()
+    assert queued == []
 
 
-def test_the_same_transcript_submitted_twice_at_once_is_processed_once(environment, monkeypatch, tmp_path):
-    import threading
+def test_the_same_transcript_is_not_queued_twice_while_its_notes_are_made(environment, monkeypatch, tmp_path):
+    from app.services import lecture_submissions
     e = environment
-    started, release = threading.Event(), threading.Event()
-    def slow_notes(*args):
-        started.set()
-        release.wait(5)
-        return e.content
-    service = _stub_transcript_pipeline(e, monkeypatch, tmp_path, notes=slow_notes)
+    # The first run is still going: its claim is not given back yet.
+    service, queued = _stub_submission(e, monkeypatch, tmp_path, release_claims=False)
     body = {"course_id": str(e.course.id), "transcript": "A transaction is a unit of work."}
-    first = {}
-    worker = threading.Thread(target=lambda: first.setdefault("r", e.client.post("/api/v1/lectures/transcript", json=body)))
-    worker.start()
-    assert started.wait(5)
+    assert e.client.post("/api/v1/lectures/transcript", json=body).status_code == 202
     second = e.client.post("/api/v1/lectures/transcript", json=body)
-    release.set(); worker.join(5)
     assert second.status_code == 409
     assert "already being processed" in second.json()["detail"]
-    assert first["r"].status_code == 200
     assert service.create_lecture.call_count == 1
-    # Once the first run finishes, the claim is released.
-    from app.services import lecture_submissions
+    # When the run ends it gives the claim back, and nothing stays held.
+    lecture_submissions.release(queued[0][1])
     assert not lecture_submissions._in_flight
 
 

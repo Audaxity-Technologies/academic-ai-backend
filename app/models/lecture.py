@@ -86,6 +86,8 @@ class Lecture(Base):
 
     alignment_status: Mapped[str | None] = mapped_column(String(30))
     alignment_error: Mapped[str | None] = mapped_column(String(255))
+    # Why turning the submitted lecture into notes failed, for the teacher.
+    processing_error: Mapped[str | None] = mapped_column(String(255))
 
     # Which planned class this lecture was delivered for, when the teacher recorded it
     # from a planned class. Nullable and SET NULL: a lecture recorded outside the plan

@@ -32,11 +32,23 @@ def test_teacher_to_student_workflow_in_rolled_back_transaction(monkeypatch, tmp
     monkeypatch.chdir(tmp_path)
     output, debug = tmp_path / "outputs", tmp_path / "debug_outputs"
     output.mkdir(); debug.mkdir()
-    monkeypatch.setattr(processing, "OUTPUT_DIR", output)
+    from app.services import lecture_processing
+    monkeypatch.setattr(lecture_processing, "OUTPUT_DIR", output)
     monkeypatch.setattr(processing, "DEBUG_DIR", debug)
-    monkeypatch.setattr(processing, "generate_notes_from_transcript", lambda *args: notes)
-    # The request transaction is rolled back, so its lecture is not visible to the background session.
-    monkeypatch.setattr(processing, "run_lecture_alignment", lambda lecture_id: None)
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript", lambda *args: notes)
+    # The request transaction is rolled back, so its lecture is not visible to a
+    # background session of its own: the notes are made in the test's session, and
+    # alignment (which always opens its own) is skipped.
+    monkeypatch.setattr(lecture_processing, "run_lecture_alignment", lambda lecture_id: None)
+    sessions = {}
+    def process_here(lecture_id, claim_key=None):
+        from app.services.lecture_submissions import release
+        try:
+            lecture_processing.process(sessions["db"], lecture_id)
+        finally:
+            if claim_key is not None:
+                release(claim_key)
+    monkeypatch.setattr(processing, "run_lecture_processing", process_here)
     vector = [1.0] + [0.0] * 383
     monkeypatch.setattr(indexer, "embed_documents", lambda texts: [vector for _ in texts])
     monkeypatch.setattr(retriever, "embed_query", lambda text: vector)
@@ -47,6 +59,7 @@ def test_teacher_to_student_workflow_in_rolled_back_transaction(monkeypatch, tmp
         transaction = connection.begin()
         db = Session(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
         app.dependency_overrides[get_db] = lambda: db
+        sessions["db"] = db
         try:
             client = TestClient(app)
             def register(email, role):
@@ -65,8 +78,10 @@ def test_teacher_to_student_workflow_in_rolled_back_transaction(monkeypatch, tmp
             assert client.post(f"/api/v1/courses/{course_id}/students", headers=teacher, json={"email": student_email}).status_code == 200
             assert client.get("/api/v1/courses/", headers=student).json()[0]["id"] == course_id
             result = client.post("/api/v1/lectures/transcript", headers=teacher, json={"course_id": course_id, "title": "Atomicity", "transcript": "A transaction succeeds as one unit or all operations roll back."})
-            assert result.status_code == 200, result.text
+            assert result.status_code == 202, result.text
             lecture_id = result.json()["lecture_id"]
+            progress = client.get(f"/api/v1/lectures/{lecture_id}", headers=teacher).json()
+            assert progress["status"] == "completed" and progress["note_id"], progress
             material = client.get(f"/api/v1/notes/course/{course_id}", headers=teacher).json()[0]
             note_id = material["id"]
             assert material["status"] == "draft"

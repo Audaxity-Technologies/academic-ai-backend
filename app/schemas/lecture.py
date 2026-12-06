@@ -23,7 +23,13 @@ class LectureResponse(BaseModel):
     debug_path: str | None
     language: str | None
     status: LectureStatus
+    processing_error: str | None = None
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LectureProgress(LectureResponse):
+    """A lecture's processing state, for the page waiting on it."""
+    note_id: UUID | None = None

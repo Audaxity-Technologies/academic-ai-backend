@@ -1,13 +1,14 @@
 """Guards against creating the same lecture twice.
 
-Processing a lecture holds the request open while notes are generated (about
-100 s for an hour's transcript). A double click, or a retry after the browser
-gave up waiting, used to start a second identical run and produce a duplicate
-lecture with duplicate notes.
+Notes take about 100 s for an hour's transcript. A double click, or a second
+submission while the first was still running, used to start a second identical run
+and produce a duplicate lecture with duplicate notes.
 
 Two checks:
 * in flight: the same content for the same course is already being processed
-  (kept in this process; a multi-worker deployment would need a shared lock);
+  (kept in this process; a multi-worker deployment would need a shared lock).
+  Processing now runs in the background, so the request takes the claim with
+  `hold` and the background run gives it back with `release` when it ends;
 * already saved: the same transcript text is already a lecture in the course.
 """
 import hashlib
@@ -38,19 +39,30 @@ def fingerprint(content: bytes | str) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-@contextmanager
-def claim(course_id: UUID, digest: str):
-    """Hold the (course, content) pair for the duration of processing."""
+def hold(course_id: UUID, digest: str) -> tuple[str, str]:
+    """Claim the (course, content) pair, or 409 if it is already being processed."""
     key = (str(course_id), digest)
     with _lock:
         if key in _in_flight:
             raise HTTPException(status_code=409, detail=IN_FLIGHT_DETAIL)
         _in_flight.add(key)
+    return key
+
+
+def release(key: tuple[str, str]) -> None:
+    """Give a claim back. Safe to call twice."""
+    with _lock:
+        _in_flight.discard(key)
+
+
+@contextmanager
+def claim(course_id: UUID, digest: str):
+    """Hold the (course, content) pair for the duration of a block."""
+    key = hold(course_id, digest)
     try:
         yield
     finally:
-        with _lock:
-            _in_flight.discard(key)
+        release(key)
 
 
 def reject_saved_transcript(db: Session, course_id: UUID, transcript: str) -> None:

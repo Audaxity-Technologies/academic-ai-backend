@@ -1,35 +1,30 @@
 
-from contextlib import ExitStack
 import hashlib
 from pathlib import Path
 import uuid
 from uuid import UUID, uuid4
 from datetime import datetime
-import json
 import re
 
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.dependencies.database import get_db
 from app.services.lecture_service import LectureService
-from app.core.constants import LectureSourceType, LectureStatus
+from app.core.constants import LectureSourceType
 from app.database.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.lecture import LectureResponse
+from app.schemas.lecture import LectureProgress, LectureResponse
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
-from app.services.lecture_submissions import claim, fingerprint, reject_saved_transcript
+from app.services.lecture_processing import reclaim_if_orphaned, run_lecture_processing
+from app.services.lecture_submissions import fingerprint, hold, reject_saved_transcript, release
 from app.core.constants import UserRole, NoteStatus
-
-from app.ai.pipeline.lecture_pipeline import process_lecture
-from app.ai.llm.notes import generate_notes_from_transcript
-from app.ai.pipeline.chunking import chunk_transcript
-from app.ai.export.pdf_generator import generate_pdf
-from app.ai.export.html_renderer import render_html
-from app.services.syllabus_alignment_service import run_lecture_alignment
+from app.models.lecture import Lecture
+from app.models.note import Note
 from app.models.teaching_plan import PlannedClass, TeachingPlan
 
 
@@ -46,6 +41,21 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 
 DEBUG_DIR = Path("debug_outputs")
 DEBUG_DIR.mkdir(exist_ok=True)
+
+# What a submitting request answers: the lecture exists, its notes are on the way.
+QUEUED_MESSAGE = (
+    "The lecture is saved and its notes are being made. This takes a few minutes; "
+    "you can leave the page."
+)
+
+
+def _queued(lecture, linked_class) -> dict:
+    return {
+        "lecture_id": str(lecture.id),
+        "planned_class_id": str(linked_class) if linked_class else None,
+        "status": "processing",
+        "message": QUEUED_MESSAGE,
+    }
 
 
 def checked_planned_class(db, course_id, planned_class_id):
@@ -79,7 +89,7 @@ class TranscriptRequest(BaseModel):
     planned_class_id: UUID | None = None
 
 
-@router.post("/upload")
+@router.post("/upload", status_code=202)
 def upload_lecture(
     background_tasks: BackgroundTasks,
     course_id: UUID = Form(...),
@@ -89,34 +99,22 @@ def upload_lecture(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Audio upload pipeline:
-    1. Save audio
-    2. Create lecture
-    3. Transcribe audio and generate notes
-    4. Save transcript and notes
-    5. Map notes against course syllabus
-    6. Save mapping results and complete lecture
+    """Save a recording as a lecture and make its notes in the background.
+
+    Answers 202 as soon as the file is stored and the lecture exists; transcription,
+    notes and syllabus alignment follow (`lecture_processing.process`). Poll
+    `GET /lectures/{id}` for the outcome.
     """
     original_filename = Path(file.filename or "lecture_audio").name
     extension = Path(original_filename).suffix.lower() or ".webm"
     CourseService(db).get_course(course_id, current_user)
     linked_class = checked_planned_class(db, course_id, planned_class_id)
-    safe_filename = Path(file.filename or "lecture_audio").name
-    if Path(safe_filename).suffix.lower() not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".flac"}:
+    if extension not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".flac"}:
         file.file.close()
         raise HTTPException(status_code=422, detail="Choose a supported audio file")
-    suffix = Path(safe_filename).suffix.lower()
-    stem = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(safe_filename).stem)[:120] or "lecture"
-    safe_filename = f"{uuid4().hex}_{stem}{suffix}"
-    file_path = UPLOAD_DIR / safe_filename
-
-    unique_filename = f"{uuid.uuid4().hex}{extension}"
-    file_path = UPLOAD_DIR / unique_filename
-    lecture_service = LectureService(db)
-    lecture = None
-    guard = ExitStack()
+    file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}{extension}"
     digest = hashlib.sha256()
+    claim_key = None
 
     try:
         size = 0
@@ -129,209 +127,105 @@ def upload_lecture(
                 buffer.write(chunk)
         if size == 0:
             raise HTTPException(status_code=422, detail="The audio file is empty")
-        # The same recording uploaded twice at once (double click) is processed once.
-        guard.enter_context(claim(course_id, digest.hexdigest()))
+        # The same recording uploaded again while it is still being processed
+        # (a double click) is refused rather than processed twice.
+        claim_key = hold(course_id, digest.hexdigest())
 
-        lecture_title = title or Path(safe_filename).stem
-
-        lecture = lecture_service.create_lecture(
+        lecture = LectureService(db).create_lecture(
             course_id=course_id,
-            title=lecture_title,
+            title=title or Path(original_filename).stem,
             source_type=LectureSourceType.AUDIO,
             source_path=str(file_path),
             planned_class_id=linked_class,
         )
-
-        result = process_lecture(str(file_path))
-
-        lecture_service.save_transcript(
-            lecture=lecture,
-            content=result["transcript"],
-            language=result.get("language"),
-            segments=result.get("segments"),
-            transcript_path=str(
-                DEBUG_DIR
-                / Path(result["debug_folder"]).name
-                / "01_full_transcript.txt"
-            ),
-        )
-
-        lecture_service.save_note(
-            lecture=lecture,
-            title=result["notes"].get("title", lecture_title),
-            content=result["notes"],
-            pdf_path=result["pdf"],
-            html_path=result["html"],
-        )
-
-        lecture.debug_path = result["debug_folder"]
-        lecture.alignment_status = "pending"
-        lecture_service.mark_completed(lecture)
-
         db.commit()
-        background_tasks.add_task(run_lecture_alignment, lecture.id)
-
-        return {
-            "lecture_id": str(lecture.id),
-            "planned_class_id": str(linked_class) if linked_class else None,
-            "status": "completed",
-            "transcript": result["transcript"],
-            "notes": result["notes"],
-            "pdf": result["pdf"],
-            "html": result["html"],
-            "syllabus_mapping": {
-                "status": "pending", "mappings": [], "coverage_percentage": 0.0,
-                "message": "Syllabus alignment is queued.",
-            },
-        }
-
     except Exception:
         db.rollback()
-
-        if lecture is not None:
-            try:
-                lecture_service.mark_failed(lecture)
-                db.commit()
-            except Exception:
-                db.rollback()
-        else:
-            # Refused before a lecture existed (empty, too large, duplicate): the
-            # file written by this request is not referenced by anything.
-            file_path.unlink(missing_ok=True)
-
+        if claim_key is not None:
+            release(claim_key)
+        # Refused or failed before the lecture was saved: nothing refers to the file.
+        file_path.unlink(missing_ok=True)
         raise
-
     finally:
-        guard.close()
         file.file.close()
 
+    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    return _queued(lecture, linked_class)
 
-@router.post("/transcript")
+
+@router.post("/transcript", status_code=202)
 def process_transcript(
     request: TranscriptRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Direct transcript pipeline:
-    1. Save transcript and generate notes
-    2. Generate PDF and HTML
-    3. Save lecture, transcript and notes
-    4. Map notes against the course syllabus
-    5. Persist mapping results
+    """Save a pasted transcript as a lecture and make its notes in the background.
+
+    Answers 202 once the transcript is stored; the notes and syllabus alignment
+    follow. Poll `GET /lectures/{id}` for the outcome.
     """
     CourseService(db).get_course(request.course_id, current_user)
     linked_class = checked_planned_class(db, request.course_id, request.planned_class_id)
     if not request.transcript.strip():
         raise HTTPException(status_code=422, detail="Transcript cannot be blank")
-    # A double click or a retry after a client timeout must not create a second
-    # copy of the same lecture.
+    # A double click or a second submission must not create a second copy of the
+    # same lecture: the saved transcript is checked, and the content is claimed
+    # until its notes are made.
     reject_saved_transcript(db, request.course_id, request.transcript)
-    with claim(request.course_id, fingerprint(request.transcript)):
-        return _generate_transcript_lecture(request, background_tasks, db, linked_class)
+    claim_key = hold(request.course_id, fingerprint(request.transcript))
 
-
-def _generate_transcript_lecture(request, background_tasks, db, linked_class):
     safe_filename = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(request.filename).stem)[:120] or "transcript"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid4().hex
-
     session_dir = DEBUG_DIR / f"{safe_filename}_{timestamp}"
-    session_dir.mkdir(parents=True, exist_ok=True)
-
-    transcript = request.transcript
-    transcript_path = session_dir / "01_full_transcript.txt"
-
     lecture_service = LectureService(db)
-    lecture = None
-
     try:
-        transcript_path.write_text(
-            transcript,
-            encoding="utf-8",
-        )
-
-        chunks = chunk_transcript(transcript)
-
-        (session_dir / "02_chunks.json").write_text(
-            json.dumps(chunks, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-
-        final_notes = generate_notes_from_transcript(
-            transcript,
-            chunks,
-        )
-
-        (session_dir / "04_final_notes.json").write_text(
-            json.dumps(final_notes, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-
-        pdf_path = OUTPUT_DIR / f"{safe_filename}_{timestamp}_notes.pdf"
-        html_path = OUTPUT_DIR / f"{safe_filename}_{timestamp}_notes.html"
-
-        generate_pdf(final_notes, str(pdf_path))
-        render_html(final_notes, str(html_path))
-
-        lecture_title = request.title or safe_filename
+        session_dir.mkdir(parents=True, exist_ok=True)
+        transcript_path = session_dir / "01_full_transcript.txt"
+        transcript_path.write_text(request.transcript, encoding="utf-8")
 
         lecture = lecture_service.create_lecture(
             course_id=request.course_id,
-            title=lecture_title,
+            title=request.title or safe_filename,
             source_type=LectureSourceType.TRANSCRIPT,
             planned_class_id=linked_class,
         )
-
+        lecture.debug_path = str(session_dir)
         lecture_service.save_transcript(
             lecture=lecture,
-            content=transcript,
+            content=request.transcript,
             language=None,
             transcript_path=str(transcript_path),
         )
-
-        lecture_service.save_note(
-            lecture=lecture,
-            title=final_notes.get("title", lecture_title),
-            content=final_notes,
-            pdf_path=str(pdf_path),
-            html_path=str(html_path),
-        )
-
-        lecture.debug_path = str(session_dir)
-        lecture.alignment_status = "pending"
-        lecture_service.mark_completed(lecture)
-
         db.commit()
-        background_tasks.add_task(run_lecture_alignment, lecture.id)
-
-        return {
-            "lecture_id": str(lecture.id),
-            "planned_class_id": str(linked_class) if linked_class else None,
-            "status": "completed",
-            "transcript_length": len(transcript),
-            "chunks": len(chunks),
-            "notes": final_notes,
-            "pdf": str(pdf_path),
-            "html": str(html_path),
-            "debug_folder": str(session_dir),
-            "syllabus_mapping": {
-                "status": "pending", "mappings": [], "coverage_percentage": 0.0,
-                "message": "Syllabus alignment is queued.",
-            },
-        }
-
     except Exception:
         db.rollback()
-
-        if lecture is not None:
-            try:
-                lecture_service.mark_failed(lecture)
-                db.commit()
-            except Exception:
-                db.rollback()
-
+        release(claim_key)
         raise
+
+    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    return _queued(lecture, linked_class)
+
+
+@router.get("/{lecture_id}", response_model=LectureProgress)
+def lecture_progress(
+    lecture_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Where a submitted lecture's processing stands, for its teacher.
+
+    `status` is processing, completed or failed; a failure carries
+    `processing_error`, a sentence for the teacher. `note_id` is set once the notes
+    exist.
+    """
+    lecture = db.get(Lecture, lecture_id)
+    if lecture is None:
+        raise HTTPException(status_code=404, detail="Lecture not found")
+    CourseService(db).get_course(lecture.course_id, current_user)
+    reclaim_if_orphaned(db, lecture)
+    note_id = db.scalar(select(Note.id).where(Note.lecture_id == lecture.id))
+    return LectureProgress.model_validate(lecture).model_copy(update={"note_id": note_id})
 
 
 @router.get("/", response_model=list[LectureResponse])
@@ -342,6 +236,9 @@ def list_lectures(
 ):
     CourseService(db).get_course_for_user(course_id, current_user)
     lectures = LectureService(db).get_course_lectures(course_id)
+    if current_user.role == UserRole.TEACHER:
+        for lecture in lectures:
+            reclaim_if_orphaned(db, lecture)
     return [lecture for lecture in lectures if current_user.role == UserRole.TEACHER
             or (lecture.note and lecture.note.status == NoteStatus.APPROVED)]
 
