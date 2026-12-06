@@ -74,13 +74,18 @@ def delivery(institution_id: UUID,
 
     # What has already been raised, so the dashboard can show it beside the button
     # rather than letting someone chase the same thing a third time unknowingly.
+    # Only for courses this viewer can see: the history used to cover the whole
+    # institution, so any member (a student included) received every concern,
+    # its message and who raised it, while seeing no courses at all.
+    visible = [course["id"] for course in courses]
     history = db.execute(
         select(DeliveryNudge, User.full_name, User.email)
         .outerjoin(User, User.id == DeliveryNudge.raised_by)
-        .where(DeliveryNudge.institution_id == institution_id)
+        .where(DeliveryNudge.institution_id == institution_id,
+               DeliveryNudge.course_id.in_(visible))
         .order_by(DeliveryNudge.created_at.desc())
         .limit(RECENT_NUDGES)
-    ).all()
+    ).all() if visible else []
 
     raised: dict[str, list[dict]] = {}
     for nudge, raiser_name, raiser_email in history:

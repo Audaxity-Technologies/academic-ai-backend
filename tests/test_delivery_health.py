@@ -385,3 +385,40 @@ def test_delivery_coverage_matches_the_teachers_weighted_figure(monkeypatch):
     )
     coverage = delivery_repository._coverage(None, [with_plan, without_syllabus], {with_plan})
     assert coverage == {with_plan: 0.017}
+
+
+def test_concern_history_covers_only_courses_the_viewer_can_see(monkeypatch):
+    """A member who oversees nothing (a student) must not receive concerns.
+
+    The history was queried for the whole institution, so a student saw every
+    concern raised with a teacher, its message and who raised it.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.api.v1.institutions import delivery_router
+
+    monkeypatch.setattr(delivery_router, "build_dashboard", lambda courses, today: {})
+    context = SimpleNamespace(institution_wide=True)
+    institution = uuid4()
+
+    # Sees no courses: no history query at all, and nothing raised.
+    monkeypatch.setattr(delivery_router, "collect", lambda db, context: [])
+    db = Mock()
+    result = delivery_router.delivery(institution, "UTC", context, db)
+    assert result["raised"] == {}
+    db.execute.assert_not_called()
+
+    # Sees one course: the history query is limited to it.
+    visible = uuid4()
+    monkeypatch.setattr(delivery_router, "collect", lambda db, context: [{"id": visible}])
+    db = Mock()
+    db.execute.return_value.all.return_value = []
+    delivery_router.delivery(institution, "UTC", context, db)
+    statement = db.execute.call_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect(),
+                                compile_kwargs={"literal_binds": True}))
+    assert "delivery_nudges.course_id IN" in sql and str(visible) in sql
