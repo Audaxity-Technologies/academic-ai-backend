@@ -33,7 +33,7 @@ def update_current_user(
     """Change your own display name. Email and role are not self-service."""
     name = " ".join(body.full_name.split())
     if not name:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Enter your name.")
     current_user.full_name = name
     db.commit()
@@ -56,7 +56,7 @@ def change_password(
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Your current password is not correct.")
     if body.new_password == body.current_password:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Choose a password different from your current one.")
     current_user.password_hash = hash_password(body.new_password)
     db.commit()

@@ -149,7 +149,7 @@ class AcademicStructureService:
             name_clean = data.name.strip()
             if not name_clean:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Campus name cannot be blank",
                 )
             existing = self.repo.get_campus_by_name(institution_id, name_clean)
@@ -202,7 +202,7 @@ class AcademicStructureService:
             campus = self.repo.get_campus_by_id(data.campus_id)
             if not campus or campus.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Department campus does not belong to this institution",
                 )
 
@@ -277,7 +277,7 @@ class AcademicStructureService:
             campus = self.repo.get_campus_by_id(data.campus_id)
             if not campus or campus.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Campus does not belong to this institution",
                 )
             dept.campus_id = data.campus_id
@@ -286,7 +286,7 @@ class AcademicStructureService:
             name_clean = data.name.strip()
             if not name_clean:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Department name cannot be blank",
                 )
             dept.name = name_clean
@@ -318,7 +318,7 @@ class AcademicStructureService:
     def create_academic_year(self, institution_id: UUID, data: AcademicYearCreate) -> AcademicYear:
         if data.start_date >= data.end_date:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="start_date must be before end_date",
             )
 
@@ -378,7 +378,7 @@ class AcademicStructureService:
         end = data.end_date if data.end_date is not None else year.end_date
         if start >= end:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="start_date must be before end_date",
             )
 
@@ -386,7 +386,7 @@ class AcademicStructureService:
             name_clean = data.name.strip()
             if not name_clean:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Academic year name cannot be blank",
                 )
             existing = self.repo.get_academic_year_by_name(institution_id, name_clean)
@@ -438,14 +438,14 @@ class AcademicStructureService:
 
         if data.start_date >= data.end_date:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="start_date must be before end_date",
             )
 
         # Validate term dates fall within academic year
         if data.start_date < year.start_date or data.end_date > year.end_date:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Term dates ({data.start_date} to {data.end_date}) must fall within academic year dates ({year.start_date} to {year.end_date})",
             )
 
@@ -514,13 +514,13 @@ class AcademicStructureService:
         end = data.end_date if data.end_date is not None else term.end_date
         if start >= end:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="start_date must be before end_date",
             )
 
         if start < year.start_date or end > year.end_date:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Term dates must fall within academic year dates ({year.start_date} to {year.end_date})",
             )
 
@@ -584,7 +584,7 @@ class AcademicStructureService:
             c = self.repo.get_campus_by_id(campus_id)
             if not c or c.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Referenced campus does not belong to this institution",
                 )
 
@@ -592,7 +592,7 @@ class AcademicStructureService:
             d = self.repo.get_department_by_id(department_id)
             if not d or d.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Referenced department does not belong to this institution",
                 )
 
@@ -600,7 +600,7 @@ class AcademicStructureService:
             y = self.repo.get_academic_year_by_id(academic_year_id)
             if not y or y.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Referenced academic year does not belong to this institution",
                 )
 
@@ -608,12 +608,12 @@ class AcademicStructureService:
             t = self.repo.get_academic_term_by_id(academic_term_id)
             if not t or t.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Referenced academic term does not belong to this institution",
                 )
             if academic_year_id is not None and t.academic_year_id != academic_year_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Referenced academic term does not belong to the selected academic year",
                 )
 
@@ -621,13 +621,13 @@ class AcademicStructureService:
         if parent_group_id is not None:
             if target_group_id is not None and parent_group_id == target_group_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Academic group cannot be its own parent",
                 )
             parent = self.repo.get_group_by_id(parent_group_id)
             if not parent or parent.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Parent group does not belong to this institution",
                 )
 
@@ -638,14 +638,14 @@ class AcademicStructureService:
             while curr is not None:
                 if curr.id in visited:
                     raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail="Circular hierarchy detected in academic groups",
                     )
                 visited.add(curr.id)
                 depth += 1
                 if depth > 10:
                     raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail="Maximum hierarchy nesting depth exceeded (limit: 10)",
                     )
                 if curr.parent_group_id:
@@ -803,7 +803,7 @@ class AcademicStructureService:
             name_clean = data.name.strip()
             if not name_clean:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Group name cannot be blank",
                 )
             group.name = name_clean
@@ -872,39 +872,39 @@ class AcademicStructureService:
         if data.scope_type == SCOPE_CAMPUS:
             if not data.campus_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="campus_id is required for campus-scoped role assignment",
                 )
             campus = self.repo.get_campus_by_id(data.campus_id)
             if not campus or campus.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Campus does not belong to this institution",
                 )
 
         elif data.scope_type == SCOPE_DEPARTMENT:
             if not data.department_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="department_id is required for department-scoped role assignment",
                 )
             dept = self.repo.get_department_by_id(data.department_id)
             if not dept or dept.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Department does not belong to this institution",
                 )
 
         elif data.scope_type == SCOPE_GROUP:
             if not data.academic_group_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="academic_group_id is required for group-scoped role assignment",
                 )
             group = self.repo.get_group_by_id(data.academic_group_id)
             if not group or group.institution_id != institution_id:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="Academic group does not belong to this institution",
                 )
 
