@@ -1,6 +1,7 @@
 """A person can change their own name and password, and only with the current one."""
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -33,6 +34,7 @@ def test_a_blank_name_is_refused():
 
 def test_the_password_changes_only_with_the_current_one():
     person, db = _person(), Mock()
+    person.id = uuid4()
     users.change_password(PasswordChange(current_password="correct horse battery",
                                          new_password="a brand new secret"), db, person)
     assert verify_password("a brand new secret", person.password_hash)
@@ -67,3 +69,70 @@ def test_passwords_outside_the_length_rule_are_refused_everywhere(password):
     # Registration used to accept any password when called directly.
     with pytest.raises(ValidationError):
         UserCreate(email="someone@example.com", full_name="Someone", password=password)
+
+
+def test_changing_the_password_ends_other_sessions():
+    # Every token carries a fingerprint of the stored password, so a session
+    # signed in before the change no longer authenticates after it. The device
+    # that made the change gets a fresh token and stays signed in.
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.security import create_access_token
+    from app.database.dependencies import auth
+
+    person = _person()
+    person.id = uuid4()
+    person.is_active = True
+    old_token = create_access_token(str(person.id), person.password_hash)
+
+    class Repo:
+        def __init__(self, db):
+            pass
+
+        def get_by_id(self, user_id):
+            return person
+
+    auth.UserRepository, original = Repo, auth.UserRepository
+    try:
+        def signed_in(token):
+            return auth.get_current_user(
+                HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), Mock())
+
+        assert signed_in(old_token) is person
+        fresh = users.change_password(PasswordChange(
+            current_password="correct horse battery",
+            new_password="a brand new secret"), Mock(), person)
+        with pytest.raises(HTTPException) as refused:
+            signed_in(old_token)
+        assert refused.value.status_code == 401
+        assert signed_in(fresh.access_token) is person
+    finally:
+        auth.UserRepository = original
+
+
+def test_a_token_from_before_password_stamps_still_works_until_it_expires():
+    # Tokens issued before this change carry no stamp; they last at most the
+    # configured lifetime, so signing everyone out at deploy is not needed.
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.core.security import create_access_token
+    from app.database.dependencies import auth
+
+    person = _person()
+    person.id = uuid4()
+    person.is_active = True
+    legacy = create_access_token(str(person.id))
+
+    class Repo:
+        def __init__(self, db):
+            pass
+
+        def get_by_id(self, user_id):
+            return person
+
+    auth.UserRepository, original = Repo, auth.UserRepository
+    try:
+        assert auth.get_current_user(HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=legacy), Mock()) is person
+    finally:
+        auth.UserRepository = original

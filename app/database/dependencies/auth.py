@@ -4,7 +4,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.security import decode_access_token
+import hmac
+
+from app.core.security import decode_access_token, password_stamp
 from app.database.dependencies.database import get_db
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
@@ -52,6 +54,19 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # A token issued under an earlier password no longer counts. Tokens from
+    # before stamps existed carry none and are accepted until they expire (at
+    # most ACCESS_TOKEN_EXPIRE_MINUTES), so no one is signed out by the change.
+    stamp = payload.get("pwd")
+    if stamp is not None and not hmac.compare_digest(
+        str(stamp), password_stamp(user.password_hash)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your password was changed. Sign in again with the new one.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

@@ -59,7 +59,7 @@ class AuthService:
                 detail="User account is inactive",
             )
 
-        access_token = create_access_token(str(user.id))
+        access_token = create_access_token(str(user.id), user.password_hash)
 
         return TokenResponse(
             access_token=access_token,

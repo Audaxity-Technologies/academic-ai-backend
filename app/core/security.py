@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -20,8 +22,20 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
     return password_hash.verify(password, hashed_password)
 
-def create_access_token(subject: str) -> str:
-    """Create a JWT access token."""
+def password_stamp(stored_hash: str) -> str:
+    """A short keyed fingerprint of a user's stored password hash.
+
+    Each token carries it. Changing the password changes the stored hash, so every
+    token issued before the change stops authenticating: changing a password ends
+    the other sessions. Keyed with the signing secret, so the token (which anyone
+    holding it can read) reveals nothing about the hash.
+    """
+    return hmac.new(settings.JWT_SECRET_KEY.encode(), stored_hash.encode(),
+                    hashlib.sha256).hexdigest()[:16]
+
+
+def create_access_token(subject: str, stored_hash: str | None = None) -> str:
+    """Create a JWT access token, stamped with the password it was issued under."""
 
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
@@ -31,6 +45,8 @@ def create_access_token(subject: str) -> str:
         "sub": subject,
         "exp": expire,
     }
+    if stored_hash:
+        payload["pwd"] = password_stamp(stored_hash)
 
     return jwt.encode(
         payload,

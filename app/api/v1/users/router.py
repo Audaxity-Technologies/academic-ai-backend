@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password, verify_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
 from app.models.user import User
+from app.schemas.auth import TokenResponse
 from app.schemas.user import PasswordChange, ProfileUpdate, UserResponse
 
 
@@ -41,13 +42,17 @@ def update_current_user(
     return current_user
 
 
-@router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/me/password", response_model=TokenResponse)
 def change_password(
     body: PasswordChange,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Change your own password, proving the current one first.
+
+    Every other session ends: tokens carry a stamp of the password they were
+    issued under (`password_stamp`). The answer is a fresh token, so the device
+    that made the change stays signed in.
 
     A wrong current password is a 400, not a 401: the session itself is valid, and
     the interface treats a 401 as "signed out" and would send the person to sign in.
@@ -60,4 +65,7 @@ def change_password(
                             "Choose a password different from your current one.")
     current_user.password_hash = hash_password(body.new_password)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return TokenResponse(
+        access_token=create_access_token(str(current_user.id),
+                                         current_user.password_hash),
+    )
