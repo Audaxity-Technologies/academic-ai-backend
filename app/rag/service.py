@@ -3,6 +3,7 @@ import math
 from sqlalchemy.orm import Session
 
 from app.ai.llm.llm_client import llm_client
+from app.rag.indexer import ensure_course_index
 from app.rag.retriever import hybrid_search
 from app.rag.reranker import rerank
 
@@ -49,6 +50,10 @@ def answer_question(
     history: list[dict[str, str]] | None = None,
     style: str | None = None,
 ):
+
+    # Lectures approved since the index was last built would otherwise be
+    # invisible here ("I could not find relevant material").
+    ensure_course_index(db, course_id)
 
     search_query = query
     if history and len(query.split()) <= 12:

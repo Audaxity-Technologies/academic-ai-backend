@@ -1,4 +1,7 @@
-from sqlalchemy import delete, select
+import logging
+import threading
+
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.lecture import Lecture
@@ -13,6 +16,8 @@ from app.rag.chunker import (
 )
 from app.rag.embeddings import embed_documents
 from app.rag.retriever import _invalidate_bm25_cache
+
+logger = logging.getLogger(__name__)
 
 
 def index_course(
@@ -112,3 +117,48 @@ def index_course(
     _invalidate_bm25_cache(course_id)
 
     return len(all_chunks)
+
+
+_index_locks: dict = {}
+_index_locks_guard = threading.Lock()
+
+
+def ensure_course_index(db: Session, course_id) -> None:
+    """Index the course's published notes if the search index is missing or stale.
+
+    Indexing used to happen only when a teacher pressed a button, so most courses
+    had nothing to search. The tutor then rebuilt a stale index before answering,
+    but the study companion and past-paper explanations did not, and told students
+    "I could not find relevant material" about lectures they could see. Everything
+    that searches a course now calls this first. The index is derived data:
+    rebuilding it changes no record a person created.
+    """
+    approved = db.execute(
+        select(Note.lecture_id, Note.updated_at)
+        .join(Lecture, Lecture.id == Note.lecture_id)
+        .where(Lecture.course_id == course_id, Note.status == NoteStatus.APPROVED)
+    ).all()
+    if not approved:
+        return
+    indexed = dict(db.execute(
+        select(RAGChunk.lecture_id, func.min(RAGChunk.created_at))
+        .where(RAGChunk.course_id == course_id)
+        .group_by(RAGChunk.lecture_id)
+    ).all())
+    stale = any(
+        lecture_id not in indexed
+        or (updated_at is not None and indexed[lecture_id] is not None
+            and updated_at > indexed[lecture_id])
+        for lecture_id, updated_at in approved
+    )
+    if not stale:
+        return
+    with _index_locks_guard:
+        lock = _index_locks.setdefault(course_id, threading.Lock())
+    with lock:
+        try:
+            count = index_course(db, course_id)
+            logger.info("Indexed course %s (%s passages)", course_id, count)
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Could not index course %s (%s)", course_id, type(exc).__name__)

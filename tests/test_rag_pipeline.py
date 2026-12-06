@@ -1,15 +1,12 @@
 import sys
 from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
 from app.core.constants import UserRole
-
-llm_module = ModuleType("app.ai.llm.llm_client")
-llm_module.llm_client = SimpleNamespace(generate_content=None)
-sys.modules.setdefault("app.ai.llm.llm_client", llm_module)
 
 embedding_module = ModuleType("sentence_transformers")
 embedding_module.SentenceTransformer = object
@@ -80,6 +77,9 @@ def test_answer_question_discards_invalid_source_ids(monkeypatch):
         content="All operations in a transaction succeed or none do.",
     )
     monkeypatch.setattr(rag_service, "hybrid_search", lambda **_kwargs: [chunk])
+    ensured = []
+    monkeypatch.setattr(rag_service, "ensure_course_index",
+                        lambda db, course_id: ensured.append(course_id))
     monkeypatch.setattr(
         rag_service,
         "rerank",
@@ -95,9 +95,12 @@ def test_answer_question_discards_invalid_source_ids(monkeypatch):
         },
     )
 
-    result = rag_service.answer_question(db=None, query="Define atomicity", course_id=uuid4())
+    course_id = uuid4()
+    result = rag_service.answer_question(db=None, query="Define atomicity", course_id=course_id)
 
     assert result["answer"] == "Atomicity is all-or-nothing."
+    # Searched only after making sure newly approved lectures are indexed.
+    assert ensured == [course_id]
     assert result["confidence"] == 1.0
     assert [source["id"] for source in result["sources"]] == [1]
 
@@ -187,3 +190,48 @@ def test_an_institution_course_enrols_its_own_members():
     service, course, student, teacher = _institution_course_service(member=True)
     assert service.enroll_student(course.id, student.email, teacher) is student
     assert course.students == [student]
+
+
+def _index_db(approved, indexed):
+    """A database stub answering the two queries ensure_course_index makes."""
+    db = Mock()
+    db.execute.side_effect = [Mock(all=Mock(return_value=approved)),
+                              Mock(all=Mock(return_value=indexed))]
+    return db
+
+
+def test_a_newly_approved_lecture_triggers_indexing(monkeypatch):
+    from datetime import datetime, timedelta
+
+    from app.rag import indexer
+
+    calls = []
+    monkeypatch.setattr(indexer, "index_course", lambda db, course_id: calls.append(course_id) or 3)
+    course, old, new = uuid4(), uuid4(), uuid4()
+    now = datetime(2026, 12, 6, 12, 0)
+
+    # Every approved lecture indexed after its notes last changed: nothing to do.
+    indexer.ensure_course_index(_index_db([(old, now)], [(old, now + timedelta(minutes=1))]), course)
+    assert calls == []
+
+    # A lecture approved since (the seeded demo lectures, any lecture before
+    # anyone opened the tutor): the course is re-indexed.
+    indexer.ensure_course_index(
+        _index_db([(old, now), (new, now)], [(old, now + timedelta(minutes=1))]), course)
+    assert calls == [course]
+
+    # Notes edited after indexing are stale too.
+    indexer.ensure_course_index(_index_db([(old, now + timedelta(hours=1))], [(old, now)]), course)
+    assert calls == [course, course]
+
+
+def test_an_indexing_failure_does_not_break_answering(monkeypatch):
+    from app.rag import indexer
+
+    def explode(db, course_id):
+        raise RuntimeError("embedding model unavailable")
+
+    monkeypatch.setattr(indexer, "index_course", explode)
+    db = _index_db([(uuid4(), None)], [])
+    indexer.ensure_course_index(db, uuid4())  # logged, not raised
+    db.rollback.assert_called_once()
