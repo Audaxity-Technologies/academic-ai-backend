@@ -35,10 +35,10 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 4. ~~Teacher journey~~ — walked in cycles 5–8 (syllabus → plan → materials); recording a new lecture still to re-check once AI capacity is back.
 4a. **AI capacity is the bottleneck.** Gemini is over its quota (billing) and Groq's free daily token budget (TPD) can be spent in an afternoon of realignments; Ollama is not running. Every AI feature then fails. Needs a paid tier, a second key, or a running local model. *(operations — your decision)*
 4b. **Other one-attempt AI calls fail on a per-minute limit** (flashcards, practice exams, question papers, lecture scripts, tutor conversation: `max_retries=1`). They now *say* it is an AI outage (cycle 10); opting them into `rate_limit_waits` also needs longer frontend timeouts (30 s today). *(reliability)*
-4c. **Concurrent realignments of the same lecture** (double click, or confirm while a realign runs) both write its coverage rows. Not seen to corrupt anything, but unguarded. *(reliability)*
+4c. ~~Concurrent realignments of the same lecture~~ — verified already safe: `align_saved_lecture` holds a `SELECT … FOR UPDATE` lock on the lecture until it commits, so a second run waits and then aligns against the current version.
 4d. ~~"Could not be made last time"~~ — fixed in cycle 9.
 4e. ~~Extraction failure says "Check the server log"~~ — fixed in cycle 9.
-5. **Institution journey** (dashboards, concerns) not yet walked this session. *(verification)*
+5. ~~Institution journey~~ — walked in cycles 12–13 (one leak fixed).
 6. **Frontend has no automated tests.** *(maintainability)*
 7. **Tutor latency** — warm answers ~8 s, first answers after new lectures up to 57 s. *(performance)*
 8. **Node 20 vs React Router's > 22.22 requirement** warns on every build. *(tooling)*
@@ -118,12 +118,24 @@ A second backend (port 8001) and frontend (port 5174) ran against a throwaway da
 - **Verified live.** First companion question on the throwaway DB built the index (22 passages — the demo DB's count for the same lectures) and reached the model. 2 new tests.
 - **Commit** backend `9aa683b`.
 
+### Cycle 12 — students received every delivery concern in their institution *(security)*
+- **Issue.** Walking the institution journey as the coaching director, then probing as a student: `GET /institutions/{id}/delivery` scoped its courses to the caller, but its `raised` history was queried for the whole institution. `aspirant1` saw 0 courses and 1 concern — the reason, finding, the director's message to the teacher and the director's name.
+- **Fix** (`app/api/v1/institutions/delivery_router.py`): history limited to the caller's visible courses; skipped when there are none.
+- **Verified live** (demo backend restarted): director 1 course / 1 concern; faculty and student 0 / 0. New test in `tests/test_delivery_health.py` (fails without the fix).
+- **Commit** backend `3fb22a4`.
+
+### Cycle 13 — `/institution` was a 404
+- The only institution page is `/institution/delivery`; the bare address now redirects there. Frontend `071cefb`.
+
+### Within-institution access sweep (no further change needed)
+Every `GET /institutions/{id}/…` route called as a coaching student, teacher and owner: people and settings refuse students and teachers (403); groups, courses, campuses and overview return empty or scope-restricted data to them; the institution profile and academic years are shared, which is appropriate.
+
 ### Checked and sound in this walk
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 546 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
+- Backend: `uv run --with pytest python -m pytest -q` → 547 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
 - Frontend: `npx tsc --noEmit` clean; `npm run build` passes. No automated frontend test suite exists.
 
 ## Known failures
@@ -131,7 +143,7 @@ A second backend (port 8001) and frontend (port 5174) ran against a throwaway da
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 11 (backend `9aa683b`, frontend `8ccde23`).
+- Last completed: cycle 13 (backend `3fb22a4`, frontend `071cefb`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
-- Next task: backlog 4c (guard concurrent realignment of one lecture), then 5 (institution journey); re-check lecture recording and a successful companion answer once Groq has capacity.
+- Next task: backlog 3 (lecture processing in the background with status polling) — the largest remaining reliability item; re-check lecture recording and a successful companion answer once Groq has capacity.

@@ -4,15 +4,15 @@ Read this first, then `AUTONOMOUS_PRODUCT_IMPROVEMENT_LOG.md` (same folder) for 
 
 ## Where things stand
 - **Branch:** `improve/autonomous-pass` in both repos, pushed to `origin`. Local `main` also holds the checkpoint commits but `origin/main` does not: pushing to `main` was refused by the session's permission guard. Merge the branch into `main` once reviewed.
-- **Backend head:** see `git log -1` on the branch (last cycle commit `9aa683b`, then a docs commit for these files).
-- **Frontend head:** `8ccde23`.
+- **Backend head:** see `git log -1` on the branch (last cycle commit `3fb22a4`, then a docs commit for these files).
+- **Frontend head:** `071cefb`.
 - **AI providers (2026-12-06):** Gemini over quota; Groq near its daily token limit (rolling 24 h, recovers gradually); Ollama not running. Large AI jobs (alignment, notes, slides) fail until Groq recovers. Small calls still work.
 - **Uncommitted by design:** `academic-ai-backend/AUDAXITY_LECTURE_AUDIO_TEST.md` (never commit it).
 - **Decided:** the accidental draft lecture "dup test" (`73942353-…`, DEMO-COA-PHY) stays; do not delete it.
 - **Push to `main`** is refused by the permission guard even when the user asks; it needs a permission rule in the user's Claude Code settings.
 
 ## Exact next action
-Backlog 4c: two realignments of the same lecture can run at once (double click on "Realign all lectures", or confirming a syllabus while one runs) and both write its coverage rows — add a per-lecture guard (skip or queue when one is in flight). Then backlog 5: walk the institution journey (registrar/principal dashboards, delivery, concerns) as `registrar@demo-college.example`, read-only on the demo database. Once Groq has capacity, re-check a successful study-companion answer and recording a new lecture on the throwaway database. Cycles 1–11 are in the log.
+Backlog 3: lecture processing (transcript or recording → notes) holds the HTTP request open ~100 s; move it to a background job with a status the frontend polls, like class materials already do (`class_material_service.py` pattern: row status + attempt token + `reclaim_stalled`). Design it before coding; it touches `app/api/v1/lectures/router.py`, the lecture model (status already exists) and the frontend upload/transcript flows. Once Groq has capacity, re-check a successful study-companion answer and recording a new lecture on the throwaway database. Cycles 1–13 are in the log.
 
 ## How to work here
 - **Start the stack:** PostgreSQL in Docker (`docker-compose.dev.yml`, port 5433). Backend: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000` from `academic-ai-backend` (no `--reload`: **restart it after every backend change before a live check**, a lesson from cycle 3). Frontend: `npm run dev` in `academic-ai-frontend` (port 5173).
