@@ -18,6 +18,11 @@ things to a teacher:
 A planned topic's subtopics count towards it. Only top-level topics are scheduled, so
 a lecture that evidences "ER diagrams" has taught part of its parent "Relational
 model", and reporting the parent as untaught would be wrong.
+
+Only evidence against the plan's own syllabus version is compared. After a newer
+syllabus is confirmed a lecture may be aligned to it, and the same topic then exists
+twice; comparing across versions would call a taught topic missed and list its other
+copy as taught beyond the plan.
 """
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -27,6 +32,7 @@ from app.models.lecture import Lecture
 from app.models.syllabus import SyllabusTopic
 from app.models.syllabus_mapping import SyllabusMapping
 from app.models.teaching_plan import CLASS_COMPLETED, PlannedClass, PlannedClassTopic
+from app.services.syllabus_alignment_service import active_version
 from app.services.syllabus_coverage_service import normalized_mapping
 
 # A topic is credited as taught at this rank or above. "mentioned" deliberately does
@@ -92,6 +98,9 @@ def class_delivery(db: Session, planned_class: PlannedClass) -> dict:
         "planned_topics": [],
         "taught_additionally": [],
         "missed": [],
+        # False when the lectures were aligned only to another syllabus version,
+        # so nothing can be said about this plan's topics.
+        "comparable": True,
     }
 
     if not lectures:
@@ -110,12 +119,25 @@ def class_delivery(db: Session, planned_class: PlannedClass) -> dict:
         )
         return report
 
+    version = planned_class.plan.syllabus_document_id
+    lecture_ids = [item.id for item in lectures]
     rows = db.execute(
         select(SyllabusMapping, SyllabusTopic)
         .join(SyllabusTopic, SyllabusTopic.id == SyllabusMapping.syllabus_topic_id)
-        .where(SyllabusMapping.lecture_id.in_([item.id for item in lectures]))
+        .where(SyllabusMapping.lecture_id.in_(lecture_ids),
+               SyllabusTopic.syllabus_document_id == version)
         .order_by(SyllabusTopic.position, SyllabusTopic.id)
     ).all()
+    if not rows and planned_topics:
+        elsewhere = db.scalar(
+            select(SyllabusMapping.id)
+            .join(SyllabusTopic, SyllabusTopic.id == SyllabusMapping.syllabus_topic_id)
+            .where(SyllabusMapping.lecture_id.in_(lecture_ids),
+                   SyllabusTopic.syllabus_document_id != version)
+            .limit(1)
+        )
+        if elsewhere is not None:
+            return _not_comparable(db, report, planned_class, planned_topics, version)
 
     # Strongest evidence per topic across every lecture linked to this class.
     best: dict = {}
@@ -172,6 +194,26 @@ def class_delivery(db: Session, planned_class: PlannedClass) -> dict:
     report.update(coverage_stats([item["status"] for item in planned_report]))
     report["message"] = _message(planned_report, report["missed"], additional,
                                  lectures)
+    return report
+
+
+def _not_comparable(db, report, planned_class, planned_topics, version) -> dict:
+    """The lectures were aligned to another syllabus version than the plan's."""
+    report["comparable"] = False
+    report["planned_topics"] = [{
+        "syllabus_topic_id": topic.id, "title": topic.title,
+        "status": "not_covered", "confidence": 0.0, "evidence": [],
+        "explanation": None, "needs_review": False, "evidenced_by": None,
+    } for topic in planned_topics]
+    report.update(coverage_stats(["not_covered"] * len(planned_topics)))
+    plan_is_older = version != active_version(db, planned_class.plan.course_id)
+    report["message"] = (
+        "The linked lecture was checked against a different version of the syllabus "
+        "from the one this plan follows, so the two cannot be compared topic by topic. "
+        + ("Propose and approve a plan from the current syllabus to compare classes "
+           "again." if plan_is_older else
+           "Retry the lecture's syllabus alignment to compare it with this plan.")
+    )
     return report
 
 

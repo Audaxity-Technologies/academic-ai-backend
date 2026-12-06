@@ -971,3 +971,72 @@ def test_without_a_plan_the_editor_offers_the_confirmed_syllabus(client, world):
     ).json()
     assert body["syllabus_document_id"] == str(world.document.id)
     assert body["active_syllabus_document_id"] == str(world.document.id)
+
+
+def _newer_syllabus(db, world):
+    """A second confirmed version with the same topic titles, now the active one."""
+    world.document.is_active = False
+    db.flush()  # one active version per course
+    newer = SyllabusDocument(id=uuid.uuid4(), course_id=world.course.id,
+                             original_filename="syllabus-v2.pdf", file_path="y.pdf",
+                             file_type="pdf", version=2, is_active=True,
+                             parsing_status="completed",
+                             confirmed_at=datetime.now(UTC))
+    db.add(newer)
+    db.flush()
+    topics = [SyllabusTopic(id=uuid.uuid4(), course_id=world.course.id,
+                            syllabus_document_id=newer.id, title=topic.title,
+                            position=topic.position)
+              for topic in world.topics]
+    db.add_all(topics)
+    db.commit()
+    return topics
+
+
+def test_delivery_ignores_evidence_from_another_syllabus_version(
+    client, monkeypatch, db_session, world
+):
+    # The lecture was aligned to both versions. Only the plan's version is
+    # compared; the other version's copy of a planned topic is not an "extra".
+    _stub_allocation(monkeypatch)
+    plan = client.post(
+        f"/api/v1/teaching/courses/{world.course.id}/plan/propose", json={}
+    ).json()
+    newer = _newer_syllabus(db_session, world)
+    second = plan["classes"][1]
+    _recorded_lecture(db_session, world, uuid.UUID(second["id"]), [
+        (world.topics[1], "covered"),
+        (world.topics[2], "covered"),
+        (newer[1], "covered"),
+        (newer[2], "covered"),
+    ])
+
+    report = client.get(f"/api/v1/teaching/classes/{second['id']}/delivery").json()
+
+    assert report["comparable"] is True
+    assert report["missed"] == []
+    assert report["taught_additionally"] == []
+
+
+def test_a_lecture_checked_against_another_version_is_not_reported_as_missed(
+    client, monkeypatch, db_session, world
+):
+    # Aligned only to a newer syllabus: nothing can be said about the plan's
+    # topics, so none is listed as missed and nothing as taught beyond the plan.
+    _stub_allocation(monkeypatch)
+    plan = client.post(
+        f"/api/v1/teaching/courses/{world.course.id}/plan/propose", json={}
+    ).json()
+    newer = _newer_syllabus(db_session, world)
+    second = plan["classes"][1]
+    _recorded_lecture(db_session, world, uuid.UUID(second["id"]), [
+        (newer[1], "covered"),
+        (newer[2], "covered"),
+    ])
+
+    report = client.get(f"/api/v1/teaching/classes/{second['id']}/delivery").json()
+
+    assert report["comparable"] is False
+    assert report["missed"] == []
+    assert report["taught_additionally"] == []
+    assert "different version of the syllabus" in report["message"]
