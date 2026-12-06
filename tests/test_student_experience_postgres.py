@@ -129,8 +129,10 @@ def test_the_student_journey_is_private_and_honest(monkeypatch):
 
             library = note_library(db, ada, limit=20)
             assert [item["title"] for item in library["items"]] == ["Normalisation"]
-            # The teacher reviewing the draft sees both; the student sees one.
-            assert len(note_library(db, teacher, limit=20)["items"]) == 2
+            # The teacher's "Student view" shows what the student sees; drafts are
+            # reviewed on the teacher's own course page.
+            assert [item["title"] for item in
+                    note_library(db, teacher, limit=20)["items"]] == ["Normalisation"]
             assert library_facets(db, ada)["total_notes"] == 1
 
             with pytest.raises(HTTPException) as refused:

@@ -375,3 +375,24 @@ def test_a_missing_course_falls_back_to_a_page_that_exists():
     assert links.practice(None) == links.courses()
     assert links.planner(None) == links.courses()
     assert links.topic(None, uuid4()) == links.courses()
+
+
+def test_the_student_pages_show_a_teacher_only_approved_notes():
+    # A teacher opens the student pages as "Student view": they must see what a
+    # student sees. Drafts are reviewed on the teacher's own course page.
+    from app.services.notes_library_service import visible_notes
+
+    teacher = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
+    query = str(visible_notes(None, teacher))
+    assert "notes.status = " in query
+    assert "courses.teacher_id = " in query
+
+
+def test_the_home_page_never_offers_a_teacher_a_draft():
+    db = Mock()
+    db.execute.return_value.all.return_value = []
+    db.scalar.return_value = None
+    teacher = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
+    dash.continue_learning(db, teacher, [uuid4()])
+    query = str(db.execute.call_args_list[0].args[0])
+    assert "notes.status = " in query

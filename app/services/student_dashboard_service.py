@@ -23,7 +23,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
-from app.core.constants import NoteStatus, UserRole
+from app.core.constants import NoteStatus
 from app.models.academic_context import AcademicContext
 from app.models.course import Course
 from app.models.flashcard import Flashcard
@@ -105,13 +105,13 @@ def continue_learning(db, user, course_ids) -> dict:
     if not course_ids:
         return {"notes": [], "practice": None, "has_history": False,
                 "notes_are_personal": False}
-    student = user.role == UserRole.STUDENT
+    # Approved notes only, whoever asks: a teacher sees this page as "Student
+    # view", and offering them a draft as the newest lecture misstates it.
     note_query = (select(Note, Lecture, Course)
                   .join(Lecture, Lecture.id == Note.lecture_id)
                   .join(Course, Course.id == Lecture.course_id)
-                  .where(Lecture.course_id.in_(course_ids)))
-    if student:
-        note_query = note_query.where(Note.status == NoteStatus.APPROVED)
+                  .where(Lecture.course_id.in_(course_ids),
+                         Note.status == NoteStatus.APPROVED))
     notes = [
         {"note_id": note.id, "title": note.title or lecture.title,
          "lecture_id": lecture.id, "lecture_title": lecture.title,
