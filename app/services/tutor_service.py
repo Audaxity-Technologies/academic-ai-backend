@@ -19,6 +19,7 @@ as a separately labelled general explanation.
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime, time
 import json
 import logging
 import re
@@ -165,6 +166,32 @@ def _note_text(value) -> str:
     return ""
 
 
+def teaching_order(lecture, note, planned) -> tuple:
+    """Where a lecture falls in a course, for numbering it "Lecture 1, 2, 3…".
+
+    Its planned class's date if it has one, else when it was recorded; then the class
+    sequence, then when the notes were made. This is the notes page's rule
+    (`orderLectures` in the frontend's lecture-library.tsx), so "Lecture 3" in the
+    companion is "Lecture 3" on the notes. The companion used to sort unplanned
+    lectures before every planned one (an empty date string sorted first), so the
+    two pages could number the same lecture differently.
+    """
+    scheduled = getattr(planned, "scheduled_on", None) if planned is not None else None
+    if scheduled:
+        when = datetime.combine(scheduled, time.min, tzinfo=UTC)
+    else:
+        when = getattr(lecture, "created_at", None) or getattr(note, "created_at", None)
+    if when is None:
+        when = datetime.min.replace(tzinfo=UTC)
+    elif when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    sequence = (getattr(planned, "sequence", None) or 0) if planned is not None else 0
+    made = getattr(note, "created_at", None) or when
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=UTC)
+    return (when, sequence, made)
+
+
 class TutorService:
     def __init__(self, db: Session):
         self.db = db
@@ -201,9 +228,8 @@ class TutorService:
 
         def sort_key(row):
             lecture, note = row
-            planned = classes.get(getattr(lecture, "planned_class_id", None))
-            return (str(planned.scheduled_on) if planned and planned.scheduled_on else "",
-                    str(lecture.created_at), str(note.created_at))
+            return teaching_order(
+                lecture, note, classes.get(getattr(lecture, "planned_class_id", None)))
 
         lectures = []
         for number, (lecture, note) in enumerate(sorted(rows, key=sort_key), start=1):

@@ -304,3 +304,26 @@ def test_speech_parts_are_cached_and_unknown_voices_fall_back(monkeypatch):
     again = answer_speech.synthesize("Cached sentence.", "NotAVoice")
     assert first == again and first.startswith(b"RIFF")
     assert calls == [answer_speech.DEFAULT_VOICE]
+
+
+def test_lectures_are_numbered_by_the_notes_page_rule():
+    """A planned class counts from its date; an unplanned lecture from when it was
+    recorded. The companion used to put every unplanned lecture first, so its
+    "Lecture 1" could be the notes page's "Lecture 3"."""
+    from datetime import UTC, date, datetime
+    from types import SimpleNamespace
+
+    from app.services.tutor_service import teaching_order
+
+    def row(recorded, planned=None):
+        lecture = SimpleNamespace(created_at=recorded)
+        note = SimpleNamespace(created_at=recorded)
+        return lecture, note, planned
+
+    first = row(datetime(2026, 12, 5, 9, tzinfo=UTC),
+                SimpleNamespace(scheduled_on=date(2026, 11, 30), sequence=1))
+    second = row(datetime(2026, 12, 1, 9, tzinfo=UTC))
+    third = row(datetime(2026, 12, 6, 9, tzinfo=UTC),
+                SimpleNamespace(scheduled_on=date(2026, 12, 4), sequence=3))
+    ordered = sorted([third, second, first], key=lambda item: teaching_order(*item))
+    assert ordered == [first, second, third]
