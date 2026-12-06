@@ -140,7 +140,7 @@ Every `GET /institutions/{id}/…` route called as a coaching student, teacher a
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
-## Frontend ownership pass (2026-12-06, cycles 15–37)
+## Frontend ownership pass (2026-12-06, cycles 15–40)
 
 The user added a frontend mission: inspect every page for every role in the browser, fix what is broken or inconsistent, verify, commit and push one issue at a time. Walked the student (aspirant1), teacher (faculty), and institution owner (director) journeys on the demo stack, plus a phone (375 px), tablet (768 px) and desktop sweep. Each fix was checked in the browser after the change.
 
@@ -232,6 +232,24 @@ The user added a frontend mission: inspect every page for every role in the brow
 ### Cycle 37 — class lists skipped heading levels
 - Plan and Classes tab rows were h4 under an h2, and the class quick panel's labels h5. Now h3 and h4, styled by class so the generic `.student-section h3` rule does not change them. `dark.css` regenerated from its sources (it was missing the phone shortcut grid's dark border; the hand-written copy, which the generator remapped twice, is removed). Frontend `3e92a8b`.
 
+### Cycle 38 — "How this plan was made" contradicted the plan *(backend + frontend)*
+- **Issue.** The demo plan's notes said "45 lecture sessions plus 3 revision and 2 assessment sessions (total 50)"; the plan has 36 (32 teaching). That line is the teaching model's own note, stored word for word beside the planner's statements and never checked. The model also packed 45 sessions' worth of printed syllabus hours into 32, and nothing said so.
+- **Fix.** The panel opens with the plan's make-up counted from its classes ("36 sessions: 32 teaching, 2 revision and 2 assessment"), warns when the syllabus hours need more teaching sessions than the plan has, and labels the stored list as notes from the proposal. New plans prefix the model's notes with "Teaching model's note:" (the fallback allocator's notes are the system's and stay unmarked).
+- **Verified** on the demo plan; backend test fails without the change.
+- **Commits** backend `a48d22c`, frontend `cbc34f7`.
+
+### Cycle 39 — "Student view" showed drafts *(backend + frontend)*
+- **Issue.** A teacher's Student view is the student pages under their own account. The student endpoints gave teachers drafts: the home page offered an unapproved note as the newest lecture, and the library counted 6 notes where students see 5.
+- **Fix.** The student note routes (library, facets, home page, course lecture list) apply approval for every caller; drafts are reviewed on the teacher's course page, which is unchanged. Teachers on the student pages see a slim "Student view" banner with "Back to teaching"; an unapproved note opened directly says students cannot see it yet; the teaching home's description no longer says drafts are shown.
+- **Verified.** Teacher's student home and library now match the student's (same newest lecture, 5 notes). Two unit tests fail without the change; the opt-in Postgres test, updated for the new rule, passes on a throwaway database.
+- **Commits** backend `31bd741`, frontend `9f5ad06`.
+
+### Cycle 40 — a password change did not end other sessions *(backend + frontend, security)*
+- **Issue.** Stateless tokens: a session signed in before a password change (lost phone, shared computer) stayed valid until expiry.
+- **Fix.** Each token carries a short HMAC fingerprint of the stored password hash (keyed with the signing secret, so the readable token reveals nothing). A token whose fingerprint no longer matches is refused with 401 "Your password was changed. Sign in again with the new one." No database change. `POST /users/me/password` now returns a fresh token (200, was 204) and the client stores it, so the device that made the change stays signed in. Tokens from before the change carry no fingerprint and are accepted until they expire (60 minutes), so deploying signs no one out.
+- **Verified** live on a throwaway database: two sessions, a change from one; the other gets 401, the fresh token works, only the new password signs in. In the browser (throwaway frontend): token replaced, still signed in after navigating, the other session refused. Generated test passwords only, deleted afterwards.
+- **Commits** backend `84cca43`, frontend `52c414e`.
+
 Also: `HTTP_422_UNPROCESSABLE_ENTITY` (deprecated) replaced by the current name, same status code — backend `0e8336e`.
 
 ### Teacher write workflows checked on a throwaway database
@@ -256,13 +274,12 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - The landing header wrap seen once at ~800 px did not reproduce at 768 or 800 px (a hidden-pane rendering artefact).
 
 ### Found, not fixed yet (backlog)
-- **Plan rationale contradicts the plan.** "How this plan was made" on the demo plan says 45 lecture sessions plus revision and assessment (50 in all); the approved plan has 36. AI correctness: the notes should be regenerated or checked against the saved plan.
-- **Password change does not end other sessions** (stateless JWTs, no revocation). Fine for now; worth a token version column later.
+- **The demo plan teaches 45 sessions' worth of syllabus hours in 32 teaching sessions** (cycle 38 now says so). A teacher decision: add classes or accept fuller sessions.
+- **Student view stops at the course page:** a course opened from Student view is the teacher's own Notes and students page (drafts labelled). A full course preview would need a view mode on that page.
 - ~~Classes 4 and 5 marked held with future dates~~ — checked: only the teacher (or the seed) marks a class held, and holding a class before its planned date is legitimate (it was taught early). No change.
-- **Teacher "Student view"** is the student pages under the teacher's own permissions, so drafts appear; a true preview needs backend support.
 
 ## Tests run (latest results)
-- Backend: `uv run --no-sync --with pytest python -m pytest -q` → 560 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
+- Backend: `uv run --no-sync --with pytest python -m pytest -q` → 564 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work). The opt-in Postgres test (`AUDAXITY_DATABASE_INTEGRATION=1`, throwaway database) passes.
 - Frontend: `npx vitest run` → 24 passed; `npx tsc --noEmit` clean; `npm run build` passes.
 
 ## Known failures
@@ -270,7 +287,7 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 37 (backend `2d6dbbd`, frontend `3e92a8b`).
+- Last completed: cycle 40 (backend `84cca43`, frontend `52c414e`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
-- Next task: continue the frontend pass from the "Found, not fixed yet" list above (plan rationale vs plan, Student view showing drafts, password change not ending other sessions). Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
+- Next task: continue the frontend pass from the "Found, not fixed yet" list above. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.

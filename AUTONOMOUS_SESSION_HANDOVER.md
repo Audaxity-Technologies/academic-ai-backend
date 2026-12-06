@@ -4,16 +4,18 @@ Read this first, then `AUTONOMOUS_PRODUCT_IMPROVEMENT_LOG.md` (same folder) for 
 
 ## Where things stand
 - **Branch:** `improve/autonomous-pass` in both repos, pushed to `origin`. Local `main` also holds the checkpoint commits but `origin/main` does not: pushing to `main` was refused by the session's permission guard. Merge the branch into `main` once reviewed.
-- **Backend head:** see `git log -1` on the branch (last cycle commit `2d6dbbd`, then a docs commit for these files).
-- **Frontend head:** `3e92a8b`.
-- **Current mission:** the user's frontend ownership brief (every page, every role, verified in the browser, one issue per commit). Cycles 15–37 in the log are that pass so far; its "Found, not fixed yet" list is the queue.
+- **Backend head:** see `git log -1` on the branch (last cycle commit `84cca43`, then a docs commit for these files).
+- **Frontend head:** `52c414e`.
+- **Current mission:** the user's frontend ownership brief (every page, every role, verified in the browser, one issue per commit). Cycles 15–40 in the log are that pass so far; its "Found, not fixed yet" list is the queue.
 - **AI providers (2026-12-06):** unavailable by the end of the day (a probe raised `ProvidersUnavailable`); Gemini over quota, Groq at its daily token limit (rolling 24 h, recovers gradually), Ollama not running. Syllabus extraction and every AI job fail until one recovers. Confirming a syllabus needs only the local embedding model.
 - **Uncommitted by design:** `academic-ai-backend/AUDAXITY_LECTURE_AUDIO_TEST.md` (never commit it).
 - **Decided:** the accidental draft lecture "dup test" (`73942353-…`, DEMO-COA-PHY) stays; do not delete it.
 - **Push to `main`** is refused by the permission guard even when the user asks; it needs a permission rule in the user's Claude Code settings.
 
 ## Exact next action
-Continue the frontend pass from the log's "Found, not fixed yet" list: the plan's "How this plan was made" notes contradict the approved plan (AI), the teacher's Student view shows drafts, and a password change does not end other sessions. The demo course's plan follows an earlier syllabus version than its lectures (cycles 32–33): the plan page and class pages now say so; comparing classes 2–5 again needs a plan from the current syllabus or a realignment (AI). Recording or uploading a lecture and a companion answer were not re-checked because AI providers were down. Backlog 3 (background lecture processing, `class_material_service.py` pattern) is still the largest reliability item.
+Continue the frontend pass from the log's "Found, not fixed yet" list. Cycles 38–40 closed the plan-notes contradiction, Student view drafts and session revocation. Still open there: the demo plan's 32 teaching sessions for 45 sessions' worth of syllabus hours (a teacher decision, now stated on the page), Student view stopping at the course page, and comparing demo classes 2–5 with the plan (needs a plan from the current syllabus or a realignment). Recording or uploading a lecture and a companion answer were not re-checked because AI providers were down. Backlog 3 (background lecture processing, `class_material_service.py` pattern) is still the largest reliability item.
+
+**Auth note:** tokens now carry a password fingerprint (`password_stamp`, claim `pwd`); changing a password ends other sessions. Anything that mints tokens must pass the user's `password_hash` to `create_access_token`.
 
 ## How to work here
 - **Start the stack:** PostgreSQL in Docker (`docker-compose.dev.yml`, port 5433). Backend: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000` from `academic-ai-backend` (no `--reload`: **restart it after every backend change before a live check**, a lesson from cycle 3). Frontend: `npm run dev` in `academic-ai-frontend` (port 5173).
