@@ -32,7 +32,12 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 2a. ~~Write-endpoint authorization~~ — reviewed in cycle 4; one gap fixed.
 2b. **Independent courses still enrol any student by email** and the response shows the student's full name, so a self-registered teacher can confirm whether an email has an account. Needs an invite-and-accept flow (product change). *(privacy)*
 3. **Lecture processing is synchronous** — the request stays open ~100 s while notes are generated; a proxy with a 60 s limit would cut it. Needs a background job with status polling. *(reliability, larger)*
-4. **Teacher journey not yet re-walked this session** in the browser: syllabus upload → plan → class materials (PDF/PPT opened) → recording. *(verification)*
+4. ~~Teacher journey~~ — walked in cycles 5–8 (syllabus → plan → materials); recording a new lecture still to re-check once AI capacity is back.
+4a. **AI capacity is the bottleneck.** Gemini is over its quota (billing) and Groq's free daily token budget (TPD) can be spent in an afternoon of realignments; Ollama is not running. Every AI feature then fails. Needs a paid tier, a second key, or a running local model. *(operations — your decision)*
+4b. **Other one-attempt AI calls fail on a per-minute limit** (flashcards, practice exams, question papers, lecture scripts, tutor conversation: `max_retries=1`). They could opt into `rate_limit_waits` where the client timeout allows. *(reliability)*
+4c. **Concurrent realignments of the same lecture** (double click, or confirm while a realign runs) both write its coverage rows. Not seen to corrupt anything, but unguarded. *(reliability)*
+4d. **"Could not be made last time"** on slides/PDF does not say why (here: AI providers over limit). *(UX)*
+4e. **Syllabus extraction failure says "Check the server log"** — not something a teacher can do. *(UX)*
 5. **Institution journey** (dashboards, concerns) not yet walked this session. *(verification)*
 6. **Frontend has no automated tests.** *(maintainability)*
 7. **Tutor latency** — warm answers ~8 s, first answers after new lectures up to 57 s. *(performance)*
@@ -68,8 +73,39 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 - **Verified live** (backend restarted first): college professor enrolling `aspirant1@demo-coaching.example` into DEMO-COL-DBMS → 404; unknown email → 404; the college's own student → 200; enrolment count 5 → 5.
 - **Commit** backend `264b835`, pushed.
 
+### Teacher journey walk (cycles 5–8), on a throwaway database
+A second backend (port 8001) and frontend (port 5174) ran against a throwaway database (`academic_seedtest`, migrated and seeded with `seed_demo.py`), so nothing here touched the demo data. As the coaching teacher: uploaded `sample_syllabus.pdf` → extracted (8 units, 91 topics) → confirmed → realigned → set the timetable → generated and approved a plan (69 sessions; the term fits ~51 and the plan says so) → class 1 slides → opened existing generated decks and PDFs from the demo database (read-only).
+
+### Cycle 5 — syllabus alignment failed whole lectures on a rate limit
+- **Issue.** Realigning the course failed **4 of 4** lectures ("All providers failed"). Gemini answers 429 (quota) and Groq hit its tokens-per-minute limit part-way through a lecture's chunk-by-chunk verification; with one attempt per provider the whole lecture failed. Extraction run straight after a realignment failed the same way.
+- **Fix** (`app/ai/llm/llm_client.py`): `generate_content(rate_limit_waits=N)` — when every provider failed and one said it frees up soon, wait the stated retry-after (5 s if none, capped 30 s) and try the chain again, at most N times. Opt-in; every other caller still fails fast. Alignment uses 3 (background job), extraction 2 (5-minute browser budget).
+- **Verified live.** Realign went from 4/4 failed to 4/4 completed, waiting out 14 and then 18 rate limits with no failure. 6 new tests (`tests/test_llm_rate_limit_waits.py`).
+- **Commit** backend `ba5627b`.
+
+### Cycle 6 — syllabus confirm and realign showed no feedback; old lectures stayed at 0%
+- **Issue.** The status line sat inside the upload panel, which closes once a syllabus is active, so "Realign all lectures" and the confirmation message showed nothing (the browser saw no change on click). Confirming a syllabus also left earlier lectures at 0% coverage until the teacher found the realign button.
+- **Fix** (`app/components/workspace/syllabus.tsx`): the status renders under the coverage controls when the panel is closed; confirming queues realignment of existing lectures and says how many.
+- **Verified live.** Realign shows "Alignment queued for 4 lectures…"; confirming version 2 shows "Matching the 4 lectures already recorded against it…" and coverage filled in. `tsc` clean, build passes.
+- **Commit** frontend `cd06ea1`.
+
+### Cycle 7 — daily limits were read as per-minute limits
+- **Issue.** After three realignments Groq's **daily** token budget ran out. `classify_error` labelled "tokens per day (TPD)" as TPM and could not parse "try again in 5m24.192s", so a daily limit looked like a short one (pointless waits; with the per-provider backoff a correct reading would have meant a 60 s sleep before retrying an exhausted provider).
+- **Fix.** TPD/RPD named; compound waits summed; waits only for per-minute limits or a stated wait within the cap; a provider at its daily limit is not retried — the client moves to the next provider.
+- **Verified live.** Alignment with Groq over its daily limit failed on the first chunk with no waits; slides generation logged "groq hit its TPD limit, trying next provider". 2 more tests.
+- **Commit** backend `7c4213f`.
+
+### Cycle 8 — a failed teaching model read as the teacher's choice
+- **Issue.** With "Use the teaching model" ticked and providers failing, the planner fell back to syllabus order (by design) but only said it was grouped "without a teaching model".
+- **Fix** (`app/ai/planner/estimation.py`): the plan now also says the model could not be reached and that proposing again later lets it group the topics; a plan made without the model on purpose is unchanged.
+- **Verified live** on the throwaway database. Test extended in `tests/test_teaching_planner.py`.
+- **Commit** backend `cb1a07f`.
+
+### Checked and sound in this walk
+- Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
+- Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
+
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 534 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
+- Backend: `uv run --with pytest python -m pytest -q` → 541 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
 - Frontend: `npx tsc --noEmit` clean; `npm run build` passes. No automated frontend test suite exists.
 
 ## Known failures
@@ -77,6 +113,7 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 4 (backend `264b835`, frontend `2c5b3ca`).
+- Last completed: cycle 8 (backend `cb1a07f`, frontend `cd06ea1`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
-- Next task: walk the teacher journey (backlog 4) in the browser, on a throwaway database for anything that generates data.
+- AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
+- Next task: backlog 4e/4d (teacher-facing failure messages), then 4b; re-check lecture recording once AI capacity is back.
