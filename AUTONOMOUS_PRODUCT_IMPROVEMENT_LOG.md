@@ -34,10 +34,10 @@ The AI tutor, voice chat, dark mode, notes redesign and demo-lecture seed from t
 3. **Lecture processing is synchronous** — the request stays open ~100 s while notes are generated; a proxy with a 60 s limit would cut it. Needs a background job with status polling. *(reliability, larger)*
 4. ~~Teacher journey~~ — walked in cycles 5–8 (syllabus → plan → materials); recording a new lecture still to re-check once AI capacity is back.
 4a. **AI capacity is the bottleneck.** Gemini is over its quota (billing) and Groq's free daily token budget (TPD) can be spent in an afternoon of realignments; Ollama is not running. Every AI feature then fails. Needs a paid tier, a second key, or a running local model. *(operations — your decision)*
-4b. **Other one-attempt AI calls fail on a per-minute limit** (flashcards, practice exams, question papers, lecture scripts, tutor conversation: `max_retries=1`). They could opt into `rate_limit_waits` where the client timeout allows. *(reliability)*
+4b. **Other one-attempt AI calls fail on a per-minute limit** (flashcards, practice exams, question papers, lecture scripts, tutor conversation: `max_retries=1`). They now *say* it is an AI outage (cycle 10); opting them into `rate_limit_waits` also needs longer frontend timeouts (30 s today). *(reliability)*
 4c. **Concurrent realignments of the same lecture** (double click, or confirm while a realign runs) both write its coverage rows. Not seen to corrupt anything, but unguarded. *(reliability)*
-4d. **"Could not be made last time"** on slides/PDF does not say why (here: AI providers over limit). *(UX)*
-4e. **Syllabus extraction failure says "Check the server log"** — not something a teacher can do. *(UX)*
+4d. ~~"Could not be made last time"~~ — fixed in cycle 9.
+4e. ~~Extraction failure says "Check the server log"~~ — fixed in cycle 9.
 5. **Institution journey** (dashboards, concerns) not yet walked this session. *(verification)*
 6. **Frontend has no automated tests.** *(maintainability)*
 7. **Tutor latency** — warm answers ~8 s, first answers after new lectures up to 57 s. *(performance)*
@@ -100,12 +100,30 @@ A second backend (port 8001) and frontend (port 5174) ran against a throwaway da
 - **Verified live** on the throwaway database. Test extended in `tests/test_teaching_planner.py`.
 - **Commit** backend `cb1a07f`.
 
+### Cycle 9 — failure messages a teacher can act on
+- **Issue.** Extraction failures said "Check the server log and retry"; failed slides said only "Could not be made last time" (the stored reason said "Generating the ppt failed…").
+- **Fix.** `LLMClient` raises `ProvidersUnavailable` (an `Exception` subclass, same message) when every provider fails. Extraction says the AI service is over its limit and the file is saved, or suggests a .docx/plain-text upload for other failures; materials use a shared outage message or "Making the slides failed part-way. Try again."; the classes panel shows the stored reason.
+- **Verified live** (throwaway DB, Groq at its daily limit): the classes panel showed "The AI service is over its usage limit or not responding right now. Nothing was lost; try again in a few minutes."
+- **Commits** backend `a7e8880`, frontend `8ccde23`.
+
+### Cycle 10 — every AI feature names an outage as one
+- **Issue.** Companion, tutor, flashcards ("Try a different source" — blaming the input), practice exams, past papers and lecture scripts answered a quota outage with their own "try again".
+- **Fix.** `ai_failure_detail(exc, otherwise)` in `llm_client.py`, used at all seven 502 sites.
+- **Verified live** with the AI keys blanked on the throwaway backend: a student's companion question returned the outage message. New test in `tests/test_conversation.py`.
+- **Commit** backend `0502c39` (its `tutor_service.py` also carries cycle 11's refactor; take the two commits together).
+
+### Cycle 11 — study companion could not see newly approved lectures
+- **Issue.** Found while checking cycle 10: on the freshly seeded database the companion answered "I could not find relevant material in the available course content" about lectures the student could see. The course search index was rebuilt only by the tutor (when stale) or a teacher's button; the companion and past-paper explanations searched whatever index existed. Any course where nobody had opened the tutor since the last approval was affected; the seeded database had 0 indexed passages.
+- **Fix.** The tutor's staleness check moved to `app/rag/indexer.py` (`ensure_course_index`); `answer_question` calls it before searching; the tutor delegates. Also removed `test_rag_pipeline.py`'s fake `llm_client` module, which shadowed the real one when that file ran first.
+- **Verified live.** First companion question on the throwaway DB built the index (22 passages — the demo DB's count for the same lectures) and reached the model. 2 new tests.
+- **Commit** backend `9aa683b`.
+
 ### Checked and sound in this walk
 - Syllabus upload, extraction (with honest review warnings), confirmation and versioning; timetable form; capacity warning when the syllabus needs more sessions than the term holds; plan approval; background slide generation with progress and a retry button.
 - Generated class 6 deck (demo database): 16 slides, nothing off-slide, speaker notes on every slide. Class 1 teaching PDF: 5 pages, clean layout.
 
 ## Tests run (latest results)
-- Backend: `uv run --with pytest python -m pytest -q` → 541 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
+- Backend: `uv run --with pytest python -m pytest -q` → 546 passed, 9 skipped, 1 failed (`tests/test_lecture_voice.py::test_a_language_the_model_cannot_speak_is_refused` — needs the `soundfile` package; failing before this work).
 - Frontend: `npx tsc --noEmit` clean; `npm run build` passes. No automated frontend test suite exists.
 
 ## Known failures
@@ -113,7 +131,7 @@ A second backend (port 8001) and frontend (port 5174) ran against a throwaway da
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 8 (backend `cb1a07f`, frontend `cd06ea1`).
+- Last completed: cycle 11 (backend `9aa683b`, frontend `8ccde23`).
 - Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
 - AI providers on 2026-12-06: Gemini over quota, Groq near its daily token limit (rolling 24 h) — large AI jobs fail until it recovers.
-- Next task: backlog 4e/4d (teacher-facing failure messages), then 4b; re-check lecture recording once AI capacity is back.
+- Next task: backlog 4c (guard concurrent realignment of one lecture), then 5 (institution journey); re-check lecture recording and a successful companion answer once Groq has capacity.
