@@ -29,7 +29,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy import select
 
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ai_failure_detail, llm_client
 from app.models.lecture_script import NoteLectureScript
 from app.schemas.lecture_script import GeneratedLectureScript
 
@@ -429,7 +429,7 @@ def generate_script(db, note, style: str,
                        note.id, type(exc).__name__, exc)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            "Could not write a lecture for these notes. Try again.",
+            ai_failure_detail(exc, "Could not write a lecture for these notes. Try again."),
         ) from exc
 
     existing = db.scalar(select(NoteLectureScript).where(

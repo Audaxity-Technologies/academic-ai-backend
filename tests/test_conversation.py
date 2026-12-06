@@ -89,4 +89,24 @@ def test_provider_failure_does_not_save_partial_turn(setup, monkeypatch):
                        json={"content": "Explain atomicity"}).status_code == 502
     db.rollback.assert_called_once()
     db.add_all.assert_not_called()
+    # Ordinary failures keep the feature's own wording.
+    assert "could not answer" in client.post(
+        f"/conversations/{thread.id}/messages", json={"content": "Explain atomicity"},
+    ).json()["detail"]
+
+
+def test_an_ai_outage_is_named_as_one(setup, monkeypatch):
+    """Every provider over quota: say so and to wait, not just "try again"."""
+    from app.ai.llm.llm_client import PROVIDERS_UNAVAILABLE_MESSAGE, ProvidersUnavailable
+
+    client, db, user = setup
+    thread = ConversationThread(id=uuid4(), user_id=user.id)
+    db.scalar.return_value = thread
+    db.scalars.return_value.all.return_value = []
+    monkeypatch.setattr(conversation_service.llm_client, "generate_content",
+                        Mock(side_effect=ProvidersUnavailable("All providers failed")))
+    response = client.post(f"/conversations/{thread.id}/messages",
+                           json={"content": "Explain atomicity"})
+    assert response.status_code == 502
+    assert response.json()["detail"] == PROVIDERS_UNAVAILABLE_MESSAGE
 

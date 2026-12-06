@@ -113,6 +113,16 @@ PROVIDERS_UNAVAILABLE_MESSAGE = (
 )
 
 
+def ai_failure_detail(exc: BaseException, otherwise: str) -> str:
+    """The message for a failed AI request.
+
+    When every provider is out (quota, rate limit, outage) the user is told so and
+    to wait, rather than a feature-specific "try again" or "try a different source"
+    that sends them retrying, or blaming their input, during an outage.
+    """
+    return PROVIDERS_UNAVAILABLE_MESSAGE if isinstance(exc, ProvidersUnavailable) else otherwise
+
+
 def rate_limit_wait(failures: list[dict], default: float = 5.0, cap: float = 30.0) -> float | None:
     """Seconds to wait before another round when a provider will free up soon, else None.
 

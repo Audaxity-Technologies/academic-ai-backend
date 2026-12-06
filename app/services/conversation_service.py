@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ai_failure_detail, llm_client
 from app.core.constants import NoteStatus
 from app.models.lecture import Lecture
 from app.models.note import Note
@@ -83,7 +83,8 @@ class ConversationService:
         except Exception as exc:
             self.db.rollback()
             logger.warning("Study companion answer failed for thread %s (%s)", thread_id, type(exc).__name__)
-            raise HTTPException(502, "The study companion could not answer. Try again.") from exc
+            raise HTTPException(502, ai_failure_detail(
+                exc, "The study companion could not answer. Try again.")) from exc
 
         if not thread.title:
             thread.title = content[:100]

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ai_failure_detail, llm_client
 from app.ai.syllabus.alignment import topic_scope
 from app.core.constants import NoteStatus
 from app.models.lecture import Lecture
@@ -291,7 +291,8 @@ class PracticeExamService:
         except Exception as exc:
             self.db.rollback()
             logger.warning("Practice exam generation failed for course %s (%s)", body.course_id, type(exc).__name__)
-            raise HTTPException(502, "Could not generate a valid practice exam. Try again.") from exc
+            raise HTTPException(502, ai_failure_detail(
+                exc, "Could not generate a valid practice exam. Try again.")) from exc
 
         exam = PracticeExam(
             user_id=self.user.id, course_id=body.course_id,

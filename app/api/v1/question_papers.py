@@ -17,6 +17,7 @@ from app.schemas.search import RAGResponse
 from app.schemas.question_paper import PaperAnalysis, PaperDetail, PaperSummary
 from app.services.course_service import CourseService
 from app.services.question_paper_service import QuestionPaperService, analyze_papers
+from app.ai.llm.llm_client import ai_failure_detail
 
 router = APIRouter(prefix="/question-papers", tags=["Past papers"])
 logger = logging.getLogger(__name__)
@@ -71,7 +72,8 @@ def upload(course_id: UUID = Form(...), file: UploadFile = File(...),
         db.rollback()
         path.unlink(missing_ok=True)
         logger.warning("Question paper extraction failed for course %s (%s)", course_id, type(exc).__name__)
-        raise HTTPException(502, "Question paper extraction failed. Try again.") from exc
+        raise HTTPException(502, ai_failure_detail(
+            exc, "Question paper extraction failed. Try again.")) from exc
     finally:
         file.file.close()
 
@@ -115,7 +117,8 @@ def explain(paper_id: UUID, index: int = PathParam(ge=0), db: Session = Depends(
     except Exception as exc:
         db.rollback()
         logger.warning("Past-paper explanation failed for %s (%s)", paper_id, type(exc).__name__)
-        raise HTTPException(502, "Could not generate a course-backed explanation.") from exc
+        raise HTTPException(502, ai_failure_detail(
+            exc, "Could not generate a course-backed explanation.")) from exc
 
 
 @router.delete("/{paper_id}", status_code=204)

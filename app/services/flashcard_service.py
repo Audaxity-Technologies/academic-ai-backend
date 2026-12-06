@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import case, exists, func, or_, select, update
 
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ai_failure_detail, llm_client
 from app.ai.syllabus.alignment import topic_scope
 from app.core.constants import NoteStatus
 from app.models.flashcard import Flashcard, FlashcardReview
@@ -454,7 +454,9 @@ class FlashcardService:
                 "Flashcard generation failed for course %s (%s): %s",
                 body.course_id, type(exc).__name__, exc,
             )
-            raise HTTPException(502, "Could not generate source-backed flashcards. Try a different source.") from exc
+            raise HTTPException(502, ai_failure_detail(
+                exc, "Could not generate source-backed flashcards. Try a different source.",
+            )) from exc
         self.db.add_all(cards)
         self.db.commit()
         for card in cards:

@@ -22,20 +22,18 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ai_failure_detail, llm_client
 from app.core.constants import NoteStatus
 from app.models.conversation import ConversationMessage, ConversationThread
 from app.models.lecture import Lecture
 from app.models.note import Note
 from app.models.teaching_plan import PlannedClass
-from app.models.rag_chunk import RAGChunk
 from app.models.user import User
 from app.rag.retriever import hybrid_search
 from app.rag.reranker import rerank_if_ready as rerank
@@ -101,9 +99,6 @@ SPOKEN CONVERSATION: the student is talking with you aloud and will hear your re
   the NOTES; then continue the explanation briefly before the next check question.
 - If the student asks to stop being quizzed, set "check_question" to "".
 """
-
-_index_locks: dict[UUID, threading.Lock] = {}
-_index_locks_guard = threading.Lock()
 
 
 # GPT-OSS sometimes writes its own citation marks, e.g. "【1†L1-L7】". Keep the
@@ -267,43 +262,10 @@ class TutorService:
     # ---- index ----------------------------------------------------------
 
     def ensure_index(self, course_id: UUID) -> None:
-        """Index the course's published notes if the search index is missing or stale.
+        """Index the course's published notes if the search index is missing or stale."""
+        from app.rag.indexer import ensure_course_index
 
-        Indexing used to happen only when a teacher pressed a button, so most
-        courses had nothing to search. The index is derived data: rebuilding it
-        changes no record a person created.
-        """
-        approved = self.db.execute(
-            select(Note.lecture_id, Note.updated_at)
-            .join(Lecture, Lecture.id == Note.lecture_id)
-            .where(Lecture.course_id == course_id, Note.status == NoteStatus.APPROVED)
-        ).all()
-        if not approved:
-            return
-        indexed = dict(self.db.execute(
-            select(RAGChunk.lecture_id, func.min(RAGChunk.created_at))
-            .where(RAGChunk.course_id == course_id)
-            .group_by(RAGChunk.lecture_id)
-        ).all())
-        stale = any(
-            lecture_id not in indexed
-            or (updated_at is not None and indexed[lecture_id] is not None
-                and updated_at > indexed[lecture_id])
-            for lecture_id, updated_at in approved
-        )
-        if not stale:
-            return
-        with _index_locks_guard:
-            lock = _index_locks.setdefault(course_id, threading.Lock())
-        with lock:
-            from app.rag.indexer import index_course
-
-            try:
-                count = index_course(self.db, course_id)
-                logger.info("Tutor indexed course %s (%s passages)", course_id, count)
-            except Exception as exc:
-                self.db.rollback()
-                logger.warning("Tutor could not index course %s (%s)", course_id, type(exc).__name__)
+        ensure_course_index(self.db, course_id)
 
     # ---- asking ---------------------------------------------------------
 
@@ -410,7 +372,8 @@ class TutorService:
         except Exception as exc:
             self.db.rollback()
             logger.warning("Tutor answer failed for a conversation (%s)", type(exc).__name__)
-            raise HTTPException(502, "The tutor could not answer just now. Try again.") from exc
+            raise HTTPException(502, ai_failure_detail(
+                exc, "The tutor could not answer just now. Try again.")) from exc
 
         answer = result.get("answer") if isinstance(result, dict) else None
         general = result.get("general_explanation") if isinstance(result, dict) else None
