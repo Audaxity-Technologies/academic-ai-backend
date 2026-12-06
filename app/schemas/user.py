@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.constants import UserRole
 
@@ -12,8 +12,15 @@ class UserBase(BaseModel):
     full_name: str
 
 
+# The sign-up form asked for 8 characters, but the API accepted anything, so a
+# one-letter password could be registered by calling it directly. The same rule now
+# holds wherever a password is set.
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
+
+
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
     role: Literal["student", "teacher"] = "student"
 
 
@@ -31,3 +38,15 @@ class UserResponse(UserBase):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ProfileUpdate(BaseModel):
+    """What a person may change about their own account."""
+
+    full_name: str = Field(min_length=1, max_length=255)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH,
+                              max_length=PASSWORD_MAX_LENGTH)
