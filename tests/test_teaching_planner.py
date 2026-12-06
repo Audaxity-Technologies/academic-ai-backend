@@ -665,7 +665,21 @@ def test_a_failed_generation_is_recorded_as_retryable(client, monkeypatch, world
         f"/api/v1/teaching/classes/{class_id}/materials/notes"
     ).json()
     assert material["status"] == "failed"
-    assert "Retry" in material["error"]
+    assert "Try again" in material["error"]
+
+    # Every provider out of quota is named as such, so the teacher knows to wait.
+    from app.ai.llm.llm_client import PROVIDERS_UNAVAILABLE_MESSAGE, ProvidersUnavailable
+
+    def unavailable(*_, **__):
+        raise ProvidersUnavailable("All providers failed after 1 attempts each")
+
+    monkeypatch.setattr(
+        "app.services.class_material_service.generate_material", unavailable
+    )
+    client.post(f"/api/v1/teaching/classes/{class_id}/materials/notes")
+    assert client.get(
+        f"/api/v1/teaching/classes/{class_id}/materials/notes"
+    ).json()["error"] == PROVIDERS_UNAVAILABLE_MESSAGE
 
     # Retrying replaces the failure rather than being blocked by it.
     monkeypatch.setattr(

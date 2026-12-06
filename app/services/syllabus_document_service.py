@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.ai.llm.llm_client import ProvidersUnavailable
 from app.ai.syllabus.structurer import inspect_hierarchy, parse_syllabus
 from app.core.config import settings
 from app.models.course import Course
@@ -47,6 +48,21 @@ def embedding_inputs(hierarchy) -> list[str]:
     for unit in hierarchy.units:
         walk(unit.topics, (unit.title,))
     return inputs
+
+
+def parse_failure_message(exc: Exception) -> str:
+    """What the teacher reads when extraction fails: the cause and the next step.
+
+    It used to say "Check the server log", which no teacher can do.
+    """
+    if type(exc) is ValueError:
+        return str(exc)[:500]
+    if isinstance(exc, ProvidersUnavailable):
+        return ("The topics could not be extracted because the AI service is over its "
+                "usage limit or not responding. Your file is saved; choose Extract "
+                "syllabus again in a few minutes.")
+    return ("The topics could not be extracted from this file. Try again; if it keeps "
+            "failing, upload the syllabus as a Word (.docx) or plain-text file.")
 
 
 class DocumentConflict(ValueError):
@@ -126,10 +142,7 @@ class SyllabusDocumentService:
             if document.parsing_attempt == attempt:
                 document.parsing_status = "failed"
                 document.parsing_attempt = None
-                document.parsing_error = (
-                    str(exc)[:500] if type(exc) is ValueError
-                    else "Extraction or hierarchy validation failed. Check the server log and retry."
-                )
+                document.parsing_error = parse_failure_message(exc)
                 self.db.commit()
             raise
 

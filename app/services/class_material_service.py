@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.ai.export.teaching_pdf import render_teaching_pdf
+from app.ai.llm.llm_client import PROVIDERS_UNAVAILABLE_MESSAGE, ProvidersUnavailable
 from app.ai.materials.generation import (
     UnusableMaterial,
     academic_level,
@@ -51,6 +52,8 @@ from app.schemas.deck import DeckPlan
 logger = logging.getLogger(__name__)
 
 MATERIAL_DIR = Path("outputs/class_materials")
+# How a material is named in a message a teacher reads ("ppt" is an internal key).
+KIND_LABELS = {"ppt": "slides", "teaching_pdf": "teaching PDF"}
 # A generation that has not reported back in this long is treated as lost. Longer than
 # the slowest timeout in `generation.TIMEOUTS` plus provider retries, so a slow but
 # live run is never cut off and declared failed while it is still working.
@@ -325,12 +328,15 @@ class ClassMaterialService:
             self._publish(material_id, attempt, content, meta, file_path)
         except UnusableMaterial as exc:
             self._fail(material_id, attempt, str(exc))
+        except ProvidersUnavailable:
+            logger.exception("Generating %s for class %s failed", kind, planned_class.id)
+            self._fail(material_id, attempt, PROVIDERS_UNAVAILABLE_MESSAGE)
         except Exception:
             logger.exception("Generating %s for class %s failed", kind, planned_class.id)
             self._fail(
                 material_id, attempt,
-                f"Generating the {kind} failed. This is usually a model timeout or "
-                "rate limit. Retry it.",
+                f"Making the {KIND_LABELS.get(kind, kind.replace('_', ' '))} failed "
+                "part-way. Try again.",
             )
 
     def _publish(self, material_id: UUID, attempt: UUID, content: dict, meta: dict,

@@ -127,7 +127,9 @@ def parse(document_id: UUID, db: Session = Depends(get_db), user: User = Depends
     except ValueError as exc:
         raise HTTPException(422, document.parsing_error or "Invalid syllabus structure.") from exc
     except Exception as exc:
-        raise HTTPException(502, "Syllabus extraction failed. See the parsing status.") from exc
+        raise HTTPException(
+            502, document.parsing_error or "Syllabus extraction failed. Try again."
+        ) from exc
     return preview_data(document)
 
 

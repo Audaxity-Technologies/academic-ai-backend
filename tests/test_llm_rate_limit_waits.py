@@ -118,3 +118,21 @@ def test_alignment_and_extraction_opt_in(monkeypatch):
     with pytest.raises(RuntimeError, match="stop here"):
         structurer.SyllabusStructurer().structure_syllabus("Unit 1 Introduction")
     assert seen["structure"]["rate_limit_waits"] > 0
+
+
+def test_exhausted_providers_raise_a_named_error(monkeypatch):
+    client, _ = build_client(monkeypatch, [RuntimeError("500 Internal Server Error")])
+    with pytest.raises(client_module.ProvidersUnavailable, match="All providers failed"):
+        client.generate_content("p", max_retries=1)
+
+
+def test_extraction_failures_tell_the_teacher_what_to_do():
+    from app.services.syllabus_document_service import parse_failure_message
+
+    busy = parse_failure_message(client_module.ProvidersUnavailable("All providers failed"))
+    assert "AI service" in busy and "file is saved" in busy
+    other = parse_failure_message(RuntimeError("pdf conversion crashed"))
+    assert "Try again" in other and ".docx" in other
+    assert parse_failure_message(ValueError("No units found.")) == "No units found."
+    for message in (busy, other):
+        assert "server log" not in message

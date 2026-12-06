@@ -97,6 +97,22 @@ def classify_error(error: Exception) -> dict:
     }
 
 
+class ProvidersUnavailable(Exception):
+    """Every configured provider failed (over quota, rate limited, down or timing out).
+
+    Distinct from a provider answering with something unusable, so callers can tell
+    a teacher "the AI service is unavailable, try later" rather than blaming the
+    input. Subclasses Exception, so existing `except Exception` handlers still apply.
+    """
+
+
+# Teacher-facing wording for ProvidersUnavailable, shared so every feature says the same.
+PROVIDERS_UNAVAILABLE_MESSAGE = (
+    "The AI service is over its usage limit or not responding right now. "
+    "Nothing was lost; try again in a few minutes."
+)
+
+
 def rate_limit_wait(failures: list[dict], default: float = 5.0, cap: float = 30.0) -> float | None:
     """Seconds to wait before another round when a provider will free up soon, else None.
 
@@ -257,7 +273,7 @@ class LLMClient:
                         break
         
         print(f"[LLMClient] All providers failed!")
-        raise Exception(f"All providers failed after {max_retries} attempts each")
+        raise ProvidersUnavailable(f"All providers failed after {max_retries} attempts each")
 
     def _call_groq(
         self, prompt: str, model: str, timeout: float | None = None,
