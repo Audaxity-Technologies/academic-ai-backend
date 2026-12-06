@@ -90,6 +90,20 @@ def classify_error(error: Exception) -> dict:
     }
 
 
+def rate_limit_wait(failures: list[dict], default: float = 5.0, cap: float = 30.0) -> float | None:
+    """Seconds to wait before another round when a round failed on rate limits, else None.
+
+    Uses the shortest retry-after a provider stated (the first to free up), bounded
+    by `cap`. None when no failure was a rate limit, so other errors are not
+    retried blindly.
+    """
+    limited = [failure for failure in failures if failure["rate_limited"]]
+    if not limited:
+        return None
+    stated = [f["retry_after_seconds"] for f in limited if f["retry_after_seconds"]]
+    return min(cap, min(stated) if stated else default)
+
+
 def usage_from(usage, fields) -> dict | None:
     """Read token counts the provider actually returned. Never estimate them."""
     if usage is None:
@@ -140,6 +154,7 @@ class LLMClient:
         request_timeout: float | None = None,
         groq_completion_limit: int | None = None,
         provider: Provider | None = None,
+        rate_limit_waits: int = 0,
     ) -> dict:
         """
         Generate content using primary provider with fallback to secondary.
@@ -148,8 +163,32 @@ class LLMClient:
         `provider` pins the request to one provider with no fallback. It exists for
         evaluation and diagnostics, where a provider's own failure is the measurement;
         leaving it unset keeps the configured primary and fallback chain.
+
+        `rate_limit_waits` lets a caller that can afford to wait (background work, or
+        a request with a long client budget) wait out a per-minute limit when every
+        provider failed and at least one was rate limited, then try the chain again,
+        at most that many times. The default keeps failing fast.
         """
-        providers = [provider] if provider else [self.primary_provider] + self.fallback_providers
+        chain = [provider] if provider else [self.primary_provider] + self.fallback_providers
+        for waited in range(rate_limit_waits + 1):
+            failures: list[dict] = []
+            try:
+                return self._generate_once(
+                    chain, failures, prompt, response_mime_type, max_retries,
+                    base_delay, request_timeout, groq_completion_limit,
+                )
+            except Exception:
+                delay = rate_limit_wait(failures)
+                if delay is None or waited == rate_limit_waits:
+                    raise
+            print(f"[LLMClient] Rate limited on every provider; trying again in {delay:.1f} seconds")
+            time.sleep(delay)
+
+    def _generate_once(
+        self, providers, failures, prompt, response_mime_type, max_retries,
+        base_delay, request_timeout, groq_completion_limit,
+    ) -> dict:
+        """One pass through the provider chain; each failed attempt is added to `failures`."""
         started_at = time.time()
         print(f"[LLMClient] Starting generation with providers: {providers}")
         
@@ -185,6 +224,7 @@ class LLMClient:
 
                 except Exception as e:
                     detail = classify_error(e)
+                    failures.append(detail)
                     _record(**_context.get(), provider=provider, model=model_name,
                             attempt=attempt + 1, ok=False, started_at=started_at,
                             latency_ms=round((time.monotonic() - started) * 1000, 1),

@@ -23,6 +23,10 @@ STATUS_RANK = {"not_covered": 0, "mentioned": 1, "partially_covered": 2, "covere
 # One attempt per provider, so a slow provider falls back instead of stalling a lecture.
 VERIFY_RETRIES = 1
 VERIFY_TIMEOUT = 30
+# A lecture is verified in many chunks, so a long transcript can run into a
+# provider's per-minute limit part-way through. Alignment runs in the
+# background, so it waits the limit out (bounded) instead of failing the lecture.
+VERIFY_RATE_LIMIT_WAITS = 3
 
 
 class UnusableVerification(ValueError):
@@ -245,6 +249,7 @@ class SyllabusAlignmentEngine:
         return VerificationResponse.model_validate(llm_client.generate_content(
             prompt=SyllabusAlignmentEngine.verification_prompt(chunk, candidates),
             max_retries=VERIFY_RETRIES, request_timeout=VERIFY_TIMEOUT,
+            rate_limit_waits=VERIFY_RATE_LIMIT_WAITS,
         )).verifications
 
 

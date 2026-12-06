@@ -83,6 +83,9 @@ class SyllabusStructurer:
         )
         return SyllabusHierarchy.model_validate(llm_client.generate_content(
             prompt=prompt, max_retries=1, request_timeout=60, groq_completion_limit=4000,
+            # The browser allows extraction five minutes, so a per-minute limit
+            # (common right after a realignment) is waited out, not reported as failure.
+            rate_limit_waits=2,
         ))
 
 
