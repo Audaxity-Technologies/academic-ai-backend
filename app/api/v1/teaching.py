@@ -55,6 +55,7 @@ from app.services.teaching_dashboard_service import (
     course_teaching_progress,
     teaching_overview,
 )
+from app.services.syllabus_alignment_service import active_version
 from app.services.teaching_plan_service import PlanConflict, TeachingPlanService
 
 logger = logging.getLogger(__name__)
@@ -168,15 +169,19 @@ def get_plan(course_id: UUID, plan_id: UUID | None = None,
 @router.get("/courses/{course_id}/plannable-topics")
 def plannable_topics(course_id: UUID, db: Session = Depends(get_db),
                      user: User = Depends(get_current_user)):
-    """The confirmed syllabus topics a class can be allocated, for the editor.
+    """The syllabus topics a class can be allocated, for the editor.
 
-    Only top-level topics are listed, because only they are scheduled; each carries
-    its subtopic count so the teacher can see how much sits under it.
+    These come from the syllabus version the current plan was built from (the
+    confirmed version when there is no plan). `active_syllabus_document_id` is the
+    course's confirmed version now, so the editor can say when a plan follows an
+    earlier one. Only top-level topics are listed, because only they are
+    scheduled; each carries its subtopic count so the teacher can see how much
+    sits under it.
     """
     course = owned_course(db, user, course_id)
     service = TeachingPlanService(db)
     try:
-        version, topics, units = service.syllabus_inputs(course)
+        version, topics, units = service.editable_topics(course)
     except PlanConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     unit_titles = {unit.id: unit.title for unit in units}
@@ -186,6 +191,7 @@ def plannable_topics(course_id: UUID, db: Session = Depends(get_db),
             children[topic.parent_id] = children.get(topic.parent_id, 0) + 1
     return {
         "syllabus_document_id": version,
+        "active_syllabus_document_id": active_version(db, course.id),
         "topics": [{
             "id": topic.id,
             "title": topic.title,

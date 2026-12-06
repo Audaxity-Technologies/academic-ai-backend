@@ -123,19 +123,38 @@ class TeachingPlanService:
             raise PlanConflict(
                 "Confirm a syllabus version for this course before planning classes."
             )
+        topics, units = self._version_contents(version)
+        if not topics:
+            raise PlanConflict("The confirmed syllabus has no topics to plan.")
+        return version, topics, units
+
+    def editable_topics(self, course) -> tuple[UUID, list, list]:
+        """The topics the plan editor may allocate to a class.
+
+        A plan keeps the syllabus version it was built from, and its classes may
+        only hold that version's topics (`set_class_topics` enforces it). After a
+        newer syllabus is confirmed, offering the newer topics would show every
+        class as empty and refuse every addition, so the editor gets the plan's own
+        version. With no plan yet, it is the confirmed version a plan would use.
+        """
+        plan = self.current_plan(course.id)
+        if plan is None:
+            return self.syllabus_inputs(course)
+        topics, units = self._version_contents(plan.syllabus_document_id)
+        return plan.syllabus_document_id, topics, units
+
+    def _version_contents(self, version: UUID) -> tuple[list, list]:
         topics = list(self.db.scalars(
             select(SyllabusTopic)
             .where(SyllabusTopic.syllabus_document_id == version)
             .order_by(SyllabusTopic.position, SyllabusTopic.id)
         ))
-        if not topics:
-            raise PlanConflict("The confirmed syllabus has no topics to plan.")
         units = list(self.db.scalars(
             select(SyllabusUnit)
             .where(SyllabusUnit.syllabus_document_id == version)
             .order_by(SyllabusUnit.position)
         ))
-        return version, topics, units
+        return topics, units
 
     def propose(self, course, holidays: set[date] | None = None,
                 use_model: bool = True) -> TeachingPlan:

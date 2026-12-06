@@ -18,8 +18,10 @@ class SyllabusDocument(Base):
     __table_args__ = (
         CheckConstraint("NOT is_active OR confirmed_at IS NOT NULL", name="ck_syllabus_active_confirmed"),
         UniqueConstraint("course_id", "version", name="uq_syllabus_course_version"),
+        # One active version per course. The SQLite condition only matters for the
+        # in-memory test databases, which would otherwise allow one version ever.
         Index("uq_syllabus_active_course", "course_id", unique=True,
-              postgresql_where=text("is_active")),
+              postgresql_where=text("is_active"), sqlite_where=text("is_active")),
     )
 
     parsing_attempt: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

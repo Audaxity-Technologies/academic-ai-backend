@@ -918,3 +918,56 @@ def test_another_teacher_cannot_read_or_plan_this_course(client, monkeypatch, wo
     ).status_code == 403
     # Their own dashboard simply has nothing in it.
     assert client.get("/api/v1/teaching/overview").json()["courses"] == []
+
+
+def test_the_plan_editor_offers_the_topics_of_the_plans_own_syllabus(
+    client, monkeypatch, db_session, world
+):
+    # A teacher confirms a newer syllabus after approving a plan. The plan's
+    # classes still hold the first version's topics and may only hold those, so
+    # the editor must offer that version, and say a newer one is confirmed.
+    _stub_allocation(monkeypatch)
+    course_id = str(world.course.id)
+    plan = client.post(f"/api/v1/teaching/courses/{course_id}/plan/propose",
+                       json={}).json()
+    client.post(f"/api/v1/teaching/courses/{course_id}/plan/approve")
+
+    world.document.is_active = False
+    db_session.flush()  # one active version per course
+    newer = SyllabusDocument(id=uuid.uuid4(), course_id=world.course.id,
+                             original_filename="syllabus-v2.pdf", file_path="y.pdf",
+                             file_type="pdf", version=2, is_active=True,
+                             parsing_status="completed",
+                             confirmed_at=datetime.now(UTC))
+    db_session.add(newer)
+    db_session.flush()
+    db_session.add(SyllabusTopic(id=uuid.uuid4(), course_id=world.course.id,
+                                 syllabus_document_id=newer.id,
+                                 title="Introduction to DBMS (revised)", position=0))
+    db_session.commit()
+
+    editor = client.get(f"/api/v1/teaching/courses/{course_id}/plannable-topics")
+    assert editor.status_code == 200
+    body = editor.json()
+    assert body["syllabus_document_id"] == str(world.document.id)
+    assert body["active_syllabus_document_id"] == str(newer.id)
+    offered = {topic["id"] for topic in body["topics"]}
+    allocated = {topic["syllabus_topic_id"]
+                 for planned in plan["classes"] for topic in planned["topics"]}
+    assert allocated <= offered
+
+    # A topic the editor offers can be saved.
+    first_class = plan["classes"][0]
+    keep = [topic["syllabus_topic_id"] for topic in first_class["topics"]]
+    extra = next(topic["id"] for topic in body["topics"] if topic["id"] not in keep)
+    saved = client.put(f"/api/v1/teaching/classes/{first_class['id']}/topics",
+                       json={"topic_ids": [*keep, extra]})
+    assert saved.status_code == 200
+
+
+def test_without_a_plan_the_editor_offers_the_confirmed_syllabus(client, world):
+    body = client.get(
+        f"/api/v1/teaching/courses/{world.course.id}/plannable-topics"
+    ).json()
+    assert body["syllabus_document_id"] == str(world.document.id)
+    assert body["active_syllabus_document_id"] == str(world.document.id)
