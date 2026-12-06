@@ -55,9 +55,16 @@ def call_context(**values):
 RATE_LIMIT_PATTERN = re.compile(r"rate limit|429|too many requests", re.I)
 TIMEOUT_PATTERN = re.compile(r"deadline|timeout|timed out|504|read operation", re.I)
 # Groq states the limit it hit and how long to wait; both are worth obeying exactly.
-LIMIT_KIND_PATTERN = re.compile(r"on (tokens per minute|requests per minute|tokens|requests)"
+LIMIT_KIND_PATTERN = re.compile(r"on (tokens per minute|requests per minute|tokens per day|"
+                                r"requests per day|tokens|requests)"
                                 r"(?:\s*\((TPM|RPM|TPD|RPD)\))?", re.I)
-RETRY_AFTER_PATTERN = re.compile(r"try again in ([0-9]*\.?[0-9]+)\s*(ms|s|m)\b", re.I)
+# Daily limits come with compound waits ("try again in 5m24.192s").
+RETRY_AFTER_PATTERN = re.compile(
+    r"try again in ((?:[0-9]*\.?[0-9]+\s*(?:ms|h|m|s)(?![a-z]))+)", re.I)
+DURATION_PART = re.compile(r"([0-9]*\.?[0-9]+)\s*(ms|h|m|s)", re.I)
+UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+SHORT_WINDOW_LIMITS = {"TPM", "RPM"}
+DAILY_LIMITS = {"TPD", "RPD"}
 
 
 def classify_error(error: Exception) -> dict:
@@ -73,12 +80,12 @@ def classify_error(error: Exception) -> dict:
     if rate_limited and (match := LIMIT_KIND_PATTERN.search(text)):
         label = (match[2] or match[1]).lower()
         kind = {"tokens per minute": "TPM", "requests per minute": "RPM",
+                "tokens per day": "TPD", "requests per day": "RPD",
                 "tokens": "TPM", "requests": "RPM"}.get(label, label.upper())
     retry_after = None
     if match := RETRY_AFTER_PATTERN.search(text):
-        value = float(match[1])
-        retry_after = value / 1000 if match[2].lower() == "ms" else (
-            value * 60 if match[2].lower() == "m" else value)
+        retry_after = round(sum(float(value) * UNIT_SECONDS[unit.lower()]
+                                for value, unit in DURATION_PART.findall(match[1])), 3)
     return {
         "error_type": type(error).__name__,
         "http_status": status,
@@ -91,16 +98,20 @@ def classify_error(error: Exception) -> dict:
 
 
 def rate_limit_wait(failures: list[dict], default: float = 5.0, cap: float = 30.0) -> float | None:
-    """Seconds to wait before another round when a round failed on rate limits, else None.
+    """Seconds to wait before another round when a provider will free up soon, else None.
 
-    Uses the shortest retry-after a provider stated (the first to free up), bounded
-    by `cap`. None when no failure was a rate limit, so other errors are not
-    retried blindly.
+    Only a per-minute limit, or a stated retry-after within `cap`, is worth waiting
+    for. A daily limit or an exhausted quota will not clear in seconds, and other
+    errors are not retried blindly. Uses the shortest such wait (the first provider
+    to free up), bounded by `cap`.
     """
-    limited = [failure for failure in failures if failure["rate_limited"]]
-    if not limited:
+    soon = [failure for failure in failures if failure["rate_limited"] and (
+        failure["limit_kind"] in SHORT_WINDOW_LIMITS
+        or (failure["retry_after_seconds"] is not None
+            and failure["retry_after_seconds"] <= cap))]
+    if not soon:
         return None
-    stated = [f["retry_after_seconds"] for f in limited if f["retry_after_seconds"]]
+    stated = [f["retry_after_seconds"] for f in soon if f["retry_after_seconds"]]
     return min(cap, min(stated) if stated else default)
 
 
@@ -231,6 +242,10 @@ class LLMClient:
                             timeout_seconds=request_timeout, usage=self._last_usage, **detail)
                     print(f"[LLMClient] {provider} attempt {attempt + 1} failed: {detail['error'][:200]}")
 
+                    if detail["limit_kind"] in DAILY_LIMITS:
+                        # Out for the day: another attempt here only delays the fallback.
+                        print(f"[LLMClient] {provider} hit its {detail['limit_kind']} limit, trying next provider...")
+                        break
                     if attempt < max_retries - 1:
                         # Bounded backoff with jitter, obeying the provider's retry-after.
                         delay = backoff_delay(attempt, base_delay, detail["retry_after_seconds"])

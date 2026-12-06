@@ -69,12 +69,37 @@ def test_waits_are_bounded(monkeypatch):
     assert slept == [30.0, 30.0]  # capped wait, at most `rate_limit_waits` rounds
 
 
+def failure(limited=True, kind=None, after=None):
+    return {"rate_limited": limited, "limit_kind": kind, "retry_after_seconds": after}
+
+
 def test_rate_limit_wait_reads_failures():
     assert rate_limit_wait([]) is None
-    assert rate_limit_wait([{"rate_limited": False, "retry_after_seconds": None}]) is None
-    assert rate_limit_wait([{"rate_limited": True, "retry_after_seconds": None}]) == 5.0
-    assert rate_limit_wait([{"rate_limited": True, "retry_after_seconds": 12.0},
-                            {"rate_limited": True, "retry_after_seconds": 3.0}]) == 3.0
+    assert rate_limit_wait([failure(limited=False)]) is None
+    assert rate_limit_wait([failure(kind="TPM")]) == 5.0
+    assert rate_limit_wait([failure(kind="TPM", after=12.0), failure(after=3.0)]) == 3.0
+    # Not worth waiting for: an exhausted quota with no stated wait, a daily limit.
+    assert rate_limit_wait([failure()]) is None
+    assert rate_limit_wait([failure(), failure(kind="TPD", after=324.192)]) is None
+
+
+def test_a_daily_limit_is_named_and_its_wait_read(monkeypatch):
+    groq_tpd = ("RateLimitError: Error code: 429 - Rate limit reached for model on tokens per "
+                "day (TPD): Limit 200000, Used 199500, Requested 1200. Please try again in "
+                "5m24.192s. Need more tokens?")
+    detail = client_module.classify_error(Exception(groq_tpd))
+    assert (detail["limit_kind"], detail["retry_after_seconds"]) == ("TPD", 324.192)
+
+    client, slept = build_client(monkeypatch, [RuntimeError(groq_tpd)])
+    with pytest.raises(Exception, match="All providers failed"):
+        client.generate_content("p", max_retries=1, rate_limit_waits=3)
+    assert slept == []  # waiting seconds cannot clear a daily limit
+
+    # Nor is the same provider retried (with a long backoff) before falling back.
+    client, slept = build_client(monkeypatch, [RuntimeError(groq_tpd), {"ok": True}])
+    with pytest.raises(Exception, match="All providers failed"):
+        client.generate_content("p", max_retries=3)
+    assert len(slept) == 2  # Gemini's two backoffs; none for Groq's daily limit
 
 
 def test_alignment_and_extraction_opt_in(monkeypatch):
