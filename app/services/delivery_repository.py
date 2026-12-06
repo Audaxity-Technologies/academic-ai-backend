@@ -153,34 +153,47 @@ def _coverage(db: Session, course_ids: list[UUID],
 
 def _terms(db: Session, courses: list[Course]) -> dict[UUID, tuple[date | None,
                                                                    date | None]]:
-    """Each course's term window, via the academic group it is delivered to.
+    """Each course's delivery window: its own dates, else its academic group's.
 
-    A course not attached to a group has no calendar, so it is reported as having
-    none. That is why `schedule_measurable` exists on the dashboard: an institution
-    where most courses are unattached cannot answer "are we on schedule" at all, and
-    the head of department should be told that rather than shown a number.
+    A course's own start and end dates come first when both are set. They are the
+    dates its teaching plan is scheduled against, so coverage is judged against the
+    calendar the teacher actually planned to. Falling back to the group's calendar
+    first meant a course running 30 November to 22 March, attached to a group with
+    only a calendar year, was reported six days in as "93% of term gone" and far
+    behind, while its own plan said it was on schedule.
+
+    Without its own dates a course uses the term of the group it is delivered to,
+    then that group's academic year. A course with neither has no calendar and is
+    reported as having none. That is why `schedule_measurable` exists on the
+    dashboard: an institution where most courses have no dates cannot answer "are
+    we on schedule" at all, and the head of department should be told that rather
+    than shown a number.
     """
-    group_ids = {course.academic_group_id for course in courses
-                 if course.academic_group_id}
-    if not group_ids:
-        return {}
-
     windows: dict[UUID, tuple[date | None, date | None]] = {}
-    for group_id, term_start, term_end, year_start, year_end in db.execute(
-        select(AcademicGroup.id,
-               AcademicTerm.start_date, AcademicTerm.end_date,
-               AcademicYear.start_date, AcademicYear.end_date)
-        .outerjoin(AcademicTerm, AcademicTerm.id == AcademicGroup.academic_term_id)
-        .outerjoin(AcademicYear, AcademicYear.id == AcademicGroup.academic_year_id)
-        .where(AcademicGroup.id.in_(list(group_ids)))
-    ):
-        # The term is the right window where there is one, because coverage is
-        # planned per term. The academic year is a usable fallback — a coarser
-        # calendar is still a calendar, and better than refusing to answer.
-        if term_start and term_end:
-            windows[group_id] = (term_start, term_end)
-        else:
-            windows[group_id] = (year_start, year_end)
+    group_ids = {course.academic_group_id for course in courses
+                 if course.academic_group_id
+                 and not (course.start_date and course.end_date)}
+    if group_ids:
+        for group_id, term_start, term_end, year_start, year_end in db.execute(
+            select(AcademicGroup.id,
+                   AcademicTerm.start_date, AcademicTerm.end_date,
+                   AcademicYear.start_date, AcademicYear.end_date)
+            .outerjoin(AcademicTerm, AcademicTerm.id == AcademicGroup.academic_term_id)
+            .outerjoin(AcademicYear, AcademicYear.id == AcademicGroup.academic_year_id)
+            .where(AcademicGroup.id.in_(list(group_ids)))
+        ):
+            # The term is the right window where there is one, because coverage is
+            # planned per term. The academic year is a usable fallback — a coarser
+            # calendar is still a calendar, and better than refusing to answer.
+            if term_start and term_end:
+                windows[group_id] = (term_start, term_end)
+            else:
+                windows[group_id] = (year_start, year_end)
 
-    return {course.id: windows.get(course.academic_group_id, (None, None))
-            for course in courses if course.academic_group_id}
+    result: dict[UUID, tuple[date | None, date | None]] = {}
+    for course in courses:
+        if course.start_date and course.end_date:
+            result[course.id] = (course.start_date, course.end_date)
+        elif course.academic_group_id:
+            result[course.id] = windows.get(course.academic_group_id, (None, None))
+    return result

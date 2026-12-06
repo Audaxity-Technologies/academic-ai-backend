@@ -422,3 +422,47 @@ def test_concern_history_covers_only_courses_the_viewer_can_see(monkeypatch):
     sql = str(statement.compile(dialect=postgresql.dialect(),
                                 compile_kwargs={"literal_binds": True}))
     assert "delivery_nudges.course_id IN" in sql and str(visible) in sql
+
+
+def test_a_course_s_own_dates_are_its_delivery_window():
+    """A course's own dates win over its group's calendar.
+
+    The demo physics course runs 30 November to 22 March and its group only has a
+    calendar year, so six days in it was reported as "93% of term gone" and far
+    behind, while its own teaching plan said it was on schedule.
+    """
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from app.services import delivery_repository
+
+    group = uuid4()
+    own = SimpleNamespace(id=uuid4(), academic_group_id=group,
+                          start_date=date(2026, 11, 30), end_date=date(2027, 3, 22))
+    by_group = SimpleNamespace(id=uuid4(), academic_group_id=group,
+                               start_date=None, end_date=None)
+    half = SimpleNamespace(id=uuid4(), academic_group_id=group,
+                           start_date=date(2026, 11, 30), end_date=None)
+    alone = SimpleNamespace(id=uuid4(), academic_group_id=None,
+                            start_date=date(2026, 11, 30), end_date=date(2027, 3, 22))
+    nothing = SimpleNamespace(id=uuid4(), academic_group_id=None,
+                              start_date=None, end_date=None)
+
+    db = Mock()
+    # The group has no term, only a calendar year.
+    db.execute.return_value = [(group, None, None, date(2026, 1, 1), date(2026, 12, 31))]
+    windows = delivery_repository._terms(db, [own, by_group, half, alone, nothing])
+
+    assert windows[own.id] == (date(2026, 11, 30), date(2027, 3, 22))
+    assert windows[alone.id] == (date(2026, 11, 30), date(2027, 3, 22))
+    # Without both dates of its own, a course still uses its group's calendar.
+    assert windows[by_group.id] == (date(2026, 1, 1), date(2026, 12, 31))
+    assert windows[half.id] == (date(2026, 1, 1), date(2026, 12, 31))
+    assert nothing.id not in windows
+
+    # Only courses that need the group calendar cause a query.
+    db = Mock()
+    delivery_repository._terms(db, [own, alone, nothing])
+    db.execute.assert_not_called()
