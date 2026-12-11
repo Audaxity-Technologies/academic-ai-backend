@@ -59,8 +59,8 @@ def parse_failure_message(exc: Exception) -> str:
         return str(exc)[:500]
     if isinstance(exc, ProvidersUnavailable):
         return ("The topics could not be extracted because the AI service is over its "
-                "usage limit or not responding. Your file is saved; choose Extract "
-                "syllabus again in a few minutes.")
+                "usage limit or not responding. Your file is saved; choose Try again "
+                "in a few minutes.")
     return ("The topics could not be extracted from this file. Try again; if it keeps "
             "failing, upload the syllabus as a Word (.docx) or plain-text file.")
 

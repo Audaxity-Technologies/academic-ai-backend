@@ -287,7 +287,7 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 43 (backend `0a82892`, frontend `bf6bfa5`).
+- Last completed: cycle 44 (frontend `93e9bb4`).
 - Push to `main`: working; every cycle through 43 is on `main`.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
 - Next task: continue the frontend pass from the "Found, not fixed yet" list above. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
@@ -307,3 +307,8 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - Each opened class in the Classes tab has a "Lecture recording" row beside Slides and Teaching PDF: "Record" when none exist, "Record again" with the count otherwise; hidden for cancelled classes. It opens the course's record page with that class preselected (`?class=`).
 - Verified on the demo: class 6 preselected; held class 5 shows "Record again". Nothing recorded into the demo database. tsc clean, 24 tests pass, build passes.
 - Not checked: a real microphone and real transcription (the built-in browser blocks the mic; tested with a synthetic audio stream). Needs a test by the user.
+
+### Cycle 44 — syllabus setup rebuilt as a guided flow *(frontend `93e9bb4`; backend wording)*
+- **Issue (user):** the syllabus tab, the first thing a teacher uses on a new course, was a bare file input, a separate "Extract syllabus" button, nested Number/Title/Description/Pages forms and a long run of controls. Not production level.
+- **Fix:** new `app/components/workspace/syllabus-setup.tsx`. Three visible steps (Upload → Extract topics → Review and confirm); drag-and-drop with file checks and upload progress; extraction starts by itself and shows live stages; failure names the cause with Try again / Upload a different file; review is an outline editor (unit cards, numbered topic rows, subtopics, details on demand) with extraction warnings first, inline validation that blocks Confirm, a sticky Save draft / Confirm bar and a leave-page guard. Unfinished drafts resume automatically. A confirmed syllabus is a one-line summary with "Upload a new version"; confirming offers "Build the teaching plan". Coverage regrouped (one header, headline figure with segmented bar, unit rows with bars). The backend's AI-outage message now says "choose Try again" to match the button.
+- **Verified** on a throwaway database with only the AI structuring step stubbed: drop → upload → staged extraction → review → blank-title validation → save draft → reload resumes → confirm → plan link; new version → failure → cancel → resume → retry; desktop and 375 px (no sideways scroll; titles on their own line on phones), light and dark. Demo data untouched; test uploads and the throwaway database removed. tsc clean, 24 frontend tests, build, 77 backend syllabus tests pass.
