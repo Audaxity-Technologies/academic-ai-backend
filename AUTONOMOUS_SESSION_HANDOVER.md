@@ -31,3 +31,6 @@ Continue the frontend pass from the log's "Found, not fixed yet" list. Cycles 38
 - **Accessibility sweep:** the off-screen iframe technique below also checks unnamed buttons/links, unlabelled fields, images without alt, duplicate ids and skipped heading levels per page in a few seconds.
 - **Layout checks:** an off-screen iframe of a set width inside the page reports `scrollWidth` and elements past the edge per route; more reliable than screenshots while the viewport is emulated.
 - **Commit style:** `fix:`, `feat:`, `ui:`, `test:`, `docs:` prefixes; end messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Run a secret scan before committing.
+
+## Update 2026-12-11
+Cycles 41–43 are on `main`: background lecture processing, recording from inside each subject (course banner, dashboard card button, class-list "Record" row) and an in-app leave guard while recording. Still to do: a real-microphone recording with real transcription, Student view past the course page, the demo plan/syllabus mismatch, and a retry button for failed lectures.

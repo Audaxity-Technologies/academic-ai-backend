@@ -287,8 +287,8 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 40 (backend `84cca43`, frontend `52c414e`).
-- Push to `main`: retried on 2026-12-06 at the user's request, refused again by the permission guard.
+- Last completed: cycle 43 (backend `0a82892`, frontend `bf6bfa5`).
+- Push to `main`: working; every cycle through 43 is on `main`.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
 - Next task: continue the frontend pass from the "Found, not fixed yet" list above. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
 
@@ -296,3 +296,14 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - Submitting a transcript or recording now answers 202 at once; notes are made in a background task (`app/services/lecture_processing.py`) and the page polls `GET /lectures/{id}`. Failures are stored in the new nullable `lectures.processing_error` column (migration `p2c3d4e5f6a7`, additive; tested down and up on a throwaway database), so an AI outage is named as one. A lecture left `processing` by a restart becomes a retryable failure. The duplicate guard is held until the background run ends.
 - Verified on a throwaway database through the real UI with note generation stubbed (AI down): POST 202, four polls, notes shown. Backend 569 passed + known failure; frontend 24 passed, tsc clean.
 - **Not finished:** the failure path in the browser was interrupted (session time limit); unit tests cover it. **Before restarting the demo API on this code, run `alembic upgrade head` on the demo database** (adds the column); the running demo API still has the previous code.
+
+### Cycle 42 — recording a lecture lives inside each subject *(frontend `32e2385` → `76b9300`)*
+- A first pass added a global "Record a lecture" action; replaced at the user's direction, because a teacher teaches several subjects. Recording now starts from inside a course: a "Record a lecture" banner on the course page and a "Record a lecture" button on each dashboard course card open `/teach/courses/:courseId/record`, with the course fixed by the URL and the class chosen from the teaching plan (the next planned class suggested). `/teach/record` only redirects.
+- The dashboard lists the five newest lectures across courses with their status (Making notes / Notes ready / Failed).
+- Leaving mid-recording, or with an un-uploaded recording, through an in-app link now asks first (`useBlocker`), so audio is no longer lost silently.
+- Failure path from cycle 41 checked in the browser (stubbed processing on a throwaway database): failure shown and kept on the dashboard after leaving the page.
+
+### Cycle 43 — Record from the class list *(frontend `bf6bfa5`)*
+- Each opened class in the Classes tab has a "Lecture recording" row beside Slides and Teaching PDF: "Record" when none exist, "Record again" with the count otherwise; hidden for cancelled classes. It opens the course's record page with that class preselected (`?class=`).
+- Verified on the demo: class 6 preselected; held class 5 shows "Record again". Nothing recorded into the demo database. tsc clean, 24 tests pass, build passes.
+- Not checked: a real microphone and real transcription (the built-in browser blocks the mic; tested with a synthetic audio stream). Needs a test by the user.
