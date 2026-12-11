@@ -349,6 +349,7 @@ def class_workspace(planned_class_id: UUID, db: Session = Depends(get_db),
         "materials": materials.summaries(planned.id),
         "lectures": [{
             "lecture_id": item.id, "title": item.title, "status": item.status,
+            "processing_error": item.processing_error,
             "alignment_status": item.alignment_status,
             "note_id": item.note.id if item.note else None,
             "note_status": item.note.status if item.note else None,

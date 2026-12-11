@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database.dependencies.database import get_db
 from app.services.lecture_service import LectureService
-from app.core.constants import LectureSourceType
+from app.core.constants import LectureSourceType, LectureStatus
 from app.database.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.lecture import LectureProgress, LectureResponse
@@ -226,6 +226,55 @@ def lecture_progress(
     reclaim_if_orphaned(db, lecture)
     note_id = db.scalar(select(Note.id).where(Note.lecture_id == lecture.id))
     return LectureProgress.model_validate(lecture).model_copy(update={"note_id": note_id})
+
+
+RETRY_ONLY_FAILED = "Only a lecture whose notes failed can be tried again."
+RECORDING_GONE = (
+    "The recording for this lecture is no longer stored. Record or upload it again."
+)
+TRANSCRIPT_GONE = (
+    "The transcript for this lecture is no longer stored. Submit it again."
+)
+
+
+@router.post("/{lecture_id}/retry", status_code=202)
+def retry_lecture(
+    lecture_id: UUID,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Make the notes for a failed lecture again, from what was already submitted.
+
+    The recording or transcript is kept when processing fails (an AI outage, a
+    restart), so the teacher should not have to find the file and upload it again.
+    Answers 202 like a submission; poll `GET /lectures/{id}` for the outcome.
+    """
+    lecture = db.get(Lecture, lecture_id)
+    if lecture is None:
+        raise HTTPException(status_code=404, detail="Lecture not found")
+    CourseService(db).get_course(lecture.course_id, current_user)
+    reclaim_if_orphaned(db, lecture)
+    if lecture.status != LectureStatus.FAILED:
+        raise HTTPException(status_code=409, detail=RETRY_ONLY_FAILED)
+    if lecture.source_type == LectureSourceType.AUDIO:
+        if not lecture.source_path or not Path(lecture.source_path).is_file():
+            raise HTTPException(status_code=409, detail=RECORDING_GONE)
+    elif lecture.transcript is None:
+        raise HTTPException(status_code=409, detail=TRANSCRIPT_GONE)
+
+    # Two clicks on Try again must not start two runs.
+    claim_key = hold(lecture.course_id, f"retry:{lecture.id}")
+    try:
+        lecture.status = LectureStatus.PROCESSING
+        lecture.processing_error = None
+        db.commit()
+    except Exception:
+        db.rollback()
+        release(claim_key)
+        raise
+    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    return _queued(lecture, lecture.planned_class_id)
 
 
 @router.get("/", response_model=list[LectureResponse])

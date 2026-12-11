@@ -558,3 +558,53 @@ def test_a_refused_upload_leaves_no_file_behind(environment, monkeypatch, tmp_pa
     response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id)}, files={"file": ("lecture.wav", b"", "audio/wav")})
     assert response.status_code == 422
     assert list(folder.iterdir()) == []
+
+
+def _failed_lecture(e, source_type, **extra):
+    from app.core.constants import LectureStatus
+    fields = dict(id=uuid4(), course_id=e.course.id, title="Transactions",
+                  source_type=source_type, source_path=None,
+                  status=LectureStatus.FAILED, processing_error="The AI service is busy.",
+                  planned_class_id=None, transcript=SimpleNamespace(content="Saved"),
+                  updated_at=datetime.now(timezone.utc))
+    fields.update(extra)
+    lecture = SimpleNamespace(**fields)
+    e.db.get.return_value = lecture
+    return lecture
+
+
+def test_a_failed_transcript_lecture_is_queued_again(environment, monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType, LectureStatus
+    e = environment
+    _, queued = _stub_submission(e, monkeypatch, tmp_path)
+    lecture = _failed_lecture(e, LectureSourceType.TRANSCRIPT)
+    response = e.client.post(f"/api/v1/lectures/{lecture.id}/retry")
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "processing"
+    assert lecture.status == LectureStatus.PROCESSING and lecture.processing_error is None
+    assert [lecture_id for lecture_id, _ in queued] == [lecture.id]
+
+
+def test_a_failed_recording_is_retried_only_while_its_file_is_kept(environment, monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType
+    e = environment
+    _, queued = _stub_submission(e, monkeypatch, tmp_path)
+    audio = tmp_path / "lecture.webm"
+    lecture = _failed_lecture(e, LectureSourceType.AUDIO, source_path=str(audio), transcript=None)
+    gone = e.client.post(f"/api/v1/lectures/{lecture.id}/retry")
+    assert gone.status_code == 409 and "no longer stored" in gone.json()["detail"]
+    audio.write_bytes(b"audio")
+    assert e.client.post(f"/api/v1/lectures/{lecture.id}/retry").status_code == 202
+    assert len(queued) == 1
+
+
+def test_only_a_failed_lecture_of_your_own_can_be_retried(environment, monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType, LectureStatus
+    e = environment
+    _, queued = _stub_submission(e, monkeypatch, tmp_path)
+    lecture = _failed_lecture(e, LectureSourceType.TRANSCRIPT, status=LectureStatus.COMPLETED)
+    assert e.client.post(f"/api/v1/lectures/{lecture.id}/retry").status_code == 409
+    lecture.status = LectureStatus.FAILED
+    e.user.role = UserRole.STUDENT
+    assert e.client.post(f"/api/v1/lectures/{lecture.id}/retry").status_code == 403
+    assert queued == []
