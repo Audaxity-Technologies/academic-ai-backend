@@ -34,3 +34,6 @@ Continue the frontend pass from the log's "Found, not fixed yet" list. Cycles 38
 
 ## Update 2026-12-11
 Cycles 41–43 are on `main`: background lecture processing, recording from inside each subject (course banner, dashboard card button, class-list "Record" row) and an in-app leave guard while recording. Still to do: a real-microphone recording with real transcription, Student view past the course page, the demo plan/syllabus mismatch, and a retry button for failed lectures.
+
+## Update 2026-12-11 (later)
+Cycles 45–50 are on `main`: retry for failed lectures (`POST /lectures/{id}/retry`), a guided first-course setup, Student view carried into courses, a draft notice on unapproved notes, and the sign-up role chosen first. Still open: real-microphone recording with real transcription, a real syllabus through real AI extraction, the demo plan/syllabus mismatch, and Student view's server-built screens (revision sheet) counting the teacher's drafts.

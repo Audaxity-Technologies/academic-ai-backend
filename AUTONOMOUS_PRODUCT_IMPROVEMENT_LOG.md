@@ -275,7 +275,8 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ### Found, not fixed yet (backlog)
 - **The demo plan teaches 45 sessions' worth of syllabus hours in 32 teaching sessions** (cycle 38 now says so). A teacher decision: add classes or accept fuller sessions.
-- **Student view stops at the course page:** a course opened from Student view is the teacher's own Notes and students page (drafts labelled). A full course preview would need a view mode on that page.
+- ~~Student view stops at the course page~~ — fixed in cycle 47.
+- **Student view, Revise tab:** the revision sheet (and other server-built student screens) counts the teacher's draft lectures, because those endpoints include drafts for a teacher. Lecture notes themselves are filtered.
 - ~~Classes 4 and 5 marked held with future dates~~ — checked: only the teacher (or the seed) marks a class held, and holding a class before its planned date is legitimate (it was taught early). No change.
 
 ## Tests run (latest results)
@@ -287,7 +288,7 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ## Current state
 - Branch: `improve/autonomous-pass` in both repos.
-- Last completed: cycle 44 (frontend `93e9bb4`).
+- Last completed: cycle 50 (frontend `d9c82c7`, backend `403a0ca`).
 - Push to `main`: working; every cycle through 43 is on `main`.
 - AI providers on 2026-12-06: unavailable (`ProvidersUnavailable` on a probe); large AI jobs and syllabus extraction fail until they recover.
 - Next task: continue the frontend pass from the "Found, not fixed yet" list above. Backlog 3 (background lecture processing) remains the largest reliability item; re-check recording and a successful companion answer once AI capacity returns.
@@ -312,3 +313,25 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 - **Issue (user):** the syllabus tab, the first thing a teacher uses on a new course, was a bare file input, a separate "Extract syllabus" button, nested Number/Title/Description/Pages forms and a long run of controls. Not production level.
 - **Fix:** new `app/components/workspace/syllabus-setup.tsx`. Three visible steps (Upload → Extract topics → Review and confirm); drag-and-drop with file checks and upload progress; extraction starts by itself and shows live stages; failure names the cause with Try again / Upload a different file; review is an outline editor (unit cards, numbered topic rows, subtopics, details on demand) with extraction warnings first, inline validation that blocks Confirm, a sticky Save draft / Confirm bar and a leave-page guard. Unfinished drafts resume automatically. A confirmed syllabus is a one-line summary with "Upload a new version"; confirming offers "Build the teaching plan". Coverage regrouped (one header, headline figure with segmented bar, unit rows with bars). The backend's AI-outage message now says "choose Try again" to match the button.
 - **Verified** on a throwaway database with only the AI structuring step stubbed: drop → upload → staged extraction → review → blank-title validation → save draft → reload resumes → confirm → plan link; new version → failure → cancel → resume → retry; desktop and 375 px (no sideways scroll; titles on their own line on phones), light and dark. Demo data untouched; test uploads and the throwaway database removed. tsc clean, 24 frontend tests, build, 77 backend syllabus tests pass.
+
+### Cycle 45 — Try again for a failed lecture *(backend `403a0ca`, frontend `5fcc9ba`)*
+- **Issue:** a lecture whose notes failed (AI outage, restart) could only be fixed by uploading the same recording or transcript again, creating a second lecture.
+- **Fix:** `POST /lectures/{id}/retry` (owner only; 409 unless failed, or if the recording file is gone) puts the lecture back to processing from what was saved. The dashboard's recent lectures and the class page show the reason and a Try again button, and poll while notes are being made; the record page offers Try again after a failure instead of a second upload. Class workspace payload now carries `processing_error`.
+- **Verified** on a throwaway database with note generation stubbed to fail, then succeed: record page failure → Try again → notes; dashboard row Failed → Try again → Making notes → Notes ready by itself. 3 new backend tests (31 in the file pass).
+
+### Cycle 46 — a new teacher's first course *(frontend `a111352`)*
+- Empty teaching home is a four-step "Set up your first course" guide; its button opens the course form directly (`/teach/courses?new=1`). The form is grouped (The course / Timetable), focuses the first field, has Cancel and a next-step line; the duplicate empty card under the open form is gone.
+- Teaching plan tab names only what is missing (syllabus and/or timetable) with a link to it, and hides the disabled generate controls until a plan is possible. Recording banner copy no longer says "academic insights".
+- Verified with a newly registered teacher on the throwaway database: home → form → course → syllabus tab; timetable-missing case → Set the timetable → plan generated and approved.
+
+### Cycle 47 — Student view carries into the course *(frontend `d27e6cf`)*
+- The student shell marks the browser tab's session as Student view for a teacher, the teacher shell clears it; `/workspace/courses/:id` then renders the student layout with approved notes only and an "Open this course as its teacher" link. Notes and students from the teaching side is unchanged. All 11 student tabs load without errors in this mode.
+
+### Cycle 48 — drafts say they are hidden *(frontend `9cf5bd6`)*
+- A draft's notes open with "Students cannot see these notes yet" and what to do; the Study hint no longer claims "as students see it"; the page's main button records a lecture instead of opening the older Prepare a lecture screen.
+
+### Cycle 49 — sign-up role chosen first *(frontend `d9c82c7`)*
+- The Teach / Learn choice was a dropdown under the password defaulting to student (a role cannot be changed later). Now two option cards at the top with no default; `?role=` still preselects. Verified a teacher sign-up lands on the new guide; light and dark.
+
+### Cycle 50 — checks
+- 375 px sweep of 12 student and 13 teacher routes: no sideways scroll, no unnamed controls or unlabelled fields (two hits were buttons inside a collapsed panel). Throwaway database dropped; test lecture files removed. Demo API restarted on the new code (no migration).
