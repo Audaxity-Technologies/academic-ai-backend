@@ -102,7 +102,10 @@ class ClassDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=255)
     kind: Literal["lecture", "revision", "assessment"]
-    topics: list[int] = Field(default_factory=list, max_length=60)
+    # A revision or assessment class may cover a whole unit or the whole course; a
+    # final revision of a 96-topic syllabus used to fail validation here and throw
+    # the model's entire plan away.
+    topics: list[int] = Field(default_factory=list, max_length=2000)
     objectives: list[str] = Field(default_factory=list, max_length=8)
     teaching_notes: str | None = Field(default=None, max_length=2000)
 
@@ -288,27 +291,51 @@ def allocate_deterministically(budgets: list[TopicBudget], slot_minutes: int) ->
     adds a revision session after any unit that took three or more sessions.
     """
     classes: list[ClassDraft] = []
-    current: list[int] = []
-    current_minutes = 0
     current_unit = budgets[0].unit_id if budgets else None
     # Where in `classes` the current unit started, so "did this unit take three or
     # more sessions?" is counted rather than estimated.
     unit_started_at = 0
+    # Consecutive topics shorter than a class, waiting to be shared into sessions.
+    run: list[int] = []
 
-    def flush(unit_title: str) -> None:
-        nonlocal current, current_minutes
-        if not current:
-            return
-        titles = [budgets[index - 1].title for index in current]
+    def add_session(indices: list[int], unit_title: str) -> None:
+        titles = [budgets[index - 1].title for index in indices]
         title = titles[0] if len(titles) == 1 else f"{unit_title}: {titles[0]} to {titles[-1]}"
         classes.append(ClassDraft(
             title=title[:255],
             kind="lecture",
-            topics=list(current),
+            topics=list(indices),
             objectives=[f"Explain {item}" for item in titles[:3]],
             teaching_notes=None,
         ))
-        current, current_minutes = [], 0
+
+    def flush(unit_title: str) -> None:
+        """Share the waiting topics across as many sessions as their minutes need.
+
+        Packing greedily ("fill a class, then start the next") wasted the remainder
+        of most classes: a 4-hour unit of 13 topics is 18.5 minutes a topic, so
+        only two fit a 50-minute class and the unit took 7 classes instead of 5.
+        The number of sessions now comes from the minutes, and the topics are
+        divided between them in order, each going to the session its midpoint
+        falls in.
+        """
+        nonlocal run
+        if not run:
+            return
+        minutes = [budgets[index - 1].minutes for index in run]
+        total = sum(minutes)
+        sessions = max(1, math.ceil(round(total / slot_minutes, 6)))
+        share = total / sessions
+        groups: list[list[int]] = [[] for _ in range(sessions)]
+        elapsed = 0.0
+        for index, topic_minutes in zip(run, minutes):
+            middle = elapsed + topic_minutes / 2
+            groups[min(sessions - 1, int(middle // share))].append(index)
+            elapsed += topic_minutes
+        for group in groups:
+            if group:
+                add_session(group, unit_title)
+        run = []
 
     def close_unit(unit_id) -> None:
         """Add a revision session for a unit that took three or more sessions."""
@@ -343,11 +370,7 @@ def allocate_deterministically(budgets: list[TopicBudget], slot_minutes: int) ->
                     objectives=[f"Explain {topic.title}"],
                 ))
             continue
-
-        if current and current_minutes + topic.minutes > slot_minutes:
-            flush(topic.unit_title)
-        current.append(index)
-        current_minutes += topic.minutes
+        run.append(index)
 
     close_unit(current_unit)
     if not classes:
@@ -357,6 +380,61 @@ def allocate_deterministically(budgets: list[TopicBudget], slot_minutes: int) ->
         "This plan was grouped in syllabus order without a teaching model, so the "
         "pairing of topics is mechanical. Review the grouping before approving it."
     ])
+
+
+def fit_to_hours(draft: PlanDraft, budgets: list[TopicBudget],
+                 slot_minutes: int) -> tuple[PlanDraft, int]:
+    """Give each of the model's teaching sessions the number of classes its topics need.
+
+    The model is good at grouping and ordering topics and poor at counting: asked
+    for 54 sessions for a 45-hour syllabus it returned 26, and said so in its own
+    notes. A plan like that would end the syllabus weeks early or cram two hours
+    into one class. Durations come from the syllabus, not the model, so every
+    lecture group is split into as many consecutive classes as its minutes need
+    (a topic listed in several groups counts a share in each), keeping the model's
+    grouping, order, objectives and notes. Revision and assessment sessions are
+    left as they are. Returns the fitted draft and how many classes were added.
+    """
+    appearances: dict[int, int] = {}
+    for item in draft.classes:
+        if item.kind == "lecture":
+            for index in set(item.topics):
+                appearances[index] = appearances.get(index, 0) + 1
+
+    fitted: list[ClassDraft] = []
+    added = 0
+    for item in draft.classes:
+        topics = [index for index in item.topics if 1 <= index <= len(budgets)]
+        if item.kind != "lecture" or not topics:
+            fitted.append(item)
+            continue
+        minutes = [budgets[index - 1].minutes / appearances.get(index, 1) for index in topics]
+        total = sum(minutes)
+        sessions = max(1, round(total / slot_minutes))
+        if sessions == 1:
+            fitted.append(item)
+            continue
+        share = total / sessions
+        parts: list[list[int]] = [[] for _ in range(sessions)]
+        start = 0.0
+        for index, topic_minutes in zip(topics, minutes):
+            end = start + topic_minutes
+            if topic_minutes > share:
+                # Longer than a class: taught across every class it overlaps.
+                for part in range(sessions):
+                    if start < (part + 1) * share - 1e-6 and end > part * share + 1e-6:
+                        parts[part].append(index)
+            else:
+                middle = (start + end) / 2
+                parts[min(sessions - 1, int(middle // share))].append(index)
+            start = end
+        parts = [part for part in parts if part]
+        for number, part in enumerate(parts, 1):
+            suffix = f" (part {number} of {len(parts)})" if len(parts) > 1 else ""
+            fitted.append(item.model_copy(update={
+                "title": f"{item.title}{suffix}"[:255], "topics": part}))
+        added += len(parts) - 1
+    return draft.model_copy(update={"classes": fitted}), added
 
 
 def _unit_title(budgets: list[TopicBudget], unit_id) -> str:
@@ -409,6 +487,13 @@ def propose_plan(course, topics, units, holidays: set[date] | None = None,
             draft, _ = allocate_with_model(
                 course, budgets, lecture_slots, slot_minutes, support_slots
             )
+            draft, added = fit_to_hours(draft, budgets, slot_minutes)
+            if added:
+                assumptions.append(
+                    f"The teaching model grouped the topics into fewer sessions than "
+                    f"the printed hours need, so {added} of its sessions were split to "
+                    "match them. Split sessions are marked \"part 1 of 2\" and so on."
+                )
         except Exception as exc:
             # Any provider failure, timeout or unusable answer falls through to the
             # deterministic allocator. A teacher gets a plan they can edit rather than

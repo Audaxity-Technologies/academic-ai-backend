@@ -193,6 +193,91 @@ def test_a_failing_model_still_produces_an_editable_plan(monkeypatch):
     assert not any("could not be reached" in line for line in chosen.assumptions)
 
 
+def test_syllabus_order_uses_the_printed_hours_without_wasting_class_time():
+    """A 4-hour unit of 13 topics fits five 50-minute classes, not seven."""
+    four_hours = _unit("Key-Value Databases", hours=4)
+    five_hours = _unit("Introduction", hours=5)
+    topics = ([_topic(f"Intro {index}", five_hours) for index in range(12)]
+              + [_topic(f"KV {index}", four_hours) for index in range(13)])
+    budgets = planner.build_budgets(topics, {four_hours.id: four_hours,
+                                             five_hours.id: five_hours})
+
+    draft = planner.allocate_deterministically(budgets, 50)
+    lectures = [item for item in draft.classes if item.kind == "lecture"]
+
+    assert len(lectures) == 6 + 5
+    # Every topic is taught exactly once, in syllabus order, and no class mixes units.
+    taught = [index for item in lectures for index in item.topics]
+    assert taught == list(range(1, 26))
+    for item in lectures:
+        assert len({budgets[index - 1].unit_id for index in item.topics}) == 1
+    # No class is planned for more than its length (allowing for rounding).
+    for item in lectures:
+        assert sum(budgets[index - 1].minutes for index in item.topics) <= 50 * 1.25
+
+
+def test_a_model_plan_with_too_few_sessions_is_fitted_to_the_printed_hours():
+    """The model grouped 45 hours into 26 sessions; the hours decide the count."""
+    unit = _unit("Unit I", hours=4)
+    guest = _unit("Guest lectures", hours=2)
+    topics = [_topic(f"Topic {index}", unit) for index in range(8)] + [_topic("Guest", guest)]
+    budgets = planner.build_budgets(topics, {unit.id: unit, guest.id: guest})
+    draft = planner.PlanDraft(classes=[
+        planner.ClassDraft(title="First half", kind="lecture", topics=[1, 2, 3, 4],
+                           objectives=["Explain the first half"]),
+        planner.ClassDraft(title="Second half", kind="lecture", topics=[5, 6, 7, 8]),
+        planner.ClassDraft(title="Unit revision", kind="revision", topics=list(range(1, 9))),
+        planner.ClassDraft(title="Industry talk", kind="lecture", topics=[9]),
+    ])
+
+    fitted, added = planner.fit_to_hours(draft, budgets, 50)
+    titles = [item.title for item in fitted.classes]
+
+    assert titles == ["First half (part 1 of 2)", "First half (part 2 of 2)",
+                      "Second half (part 1 of 2)", "Second half (part 2 of 2)",
+                      "Unit revision", "Industry talk (part 1 of 2)",
+                      "Industry talk (part 2 of 2)"]
+    assert added == 3
+    assert [item.topics for item in fitted.classes[:4]] == [[1, 2], [3, 4], [5, 6], [7, 8]]
+    # A topic longer than a class is taught in each of its classes.
+    assert fitted.classes[-1].topics == [9] and fitted.classes[-2].topics == [9]
+    # The model's objectives are kept on every part.
+    assert fitted.classes[1].objectives == ["Explain the first half"]
+
+
+def test_a_model_plan_that_already_fits_is_left_alone():
+    unit = _unit("Unit I", hours=2)
+    topics = [_topic(f"Topic {index}", unit) for index in range(4)]
+    budgets = planner.build_budgets(topics, {unit.id: unit})
+    draft = planner.PlanDraft(classes=[
+        planner.ClassDraft(title="A", kind="lecture", topics=[1, 2]),
+        planner.ClassDraft(title="B", kind="lecture", topics=[3, 4]),
+    ])
+    fitted, added = planner.fit_to_hours(draft, budgets, 60)
+    assert added == 0 and [item.title for item in fitted.classes] == ["A", "B"]
+
+
+def test_a_model_plan_ending_in_a_whole_course_revision_is_accepted(monkeypatch):
+    """A final revision covering every topic used to fail validation (max 60 topics)."""
+    unit = _unit("Unit I", hours=40)
+    topics = [_topic(f"Topic {index}", unit) for index in range(96)]
+    budgets = planner.build_budgets(topics, {unit.id: unit})
+    lectures = [{"title": f"Class {start}", "kind": "lecture",
+                 "topics": list(range(start, min(start + 2, 97))),
+                 "objectives": [], "teaching_notes": None} for start in range(1, 97, 2)]
+    monkeypatch.setattr(planner.llm_client, "generate_content", lambda **_: {
+        "classes": lectures + [{"title": "Course revision", "kind": "revision",
+                                "topics": list(range(1, 97)), "objectives": [],
+                                "teaching_notes": None}],
+        "topics_needing_extra_time": [], "notes": [],
+    })
+    course = N(id=uuid.uuid4(), name="C", code="C", semester=None, department=None,
+               description=None)
+    draft, _ = planner.allocate_with_model(course, budgets, 48, 50, 10)
+    assert draft.classes[-1].kind == "revision"
+    assert len(draft.classes[-1].topics) == 96
+
+
 # --------------------------------------------------------------------------- #
 # The real app against a real database.
 # --------------------------------------------------------------------------- #
