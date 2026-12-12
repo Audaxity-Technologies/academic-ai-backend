@@ -12,7 +12,7 @@ lecture by lecture, and nothing more.
 """
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.constants import NoteStatus, UserRole
@@ -28,6 +28,9 @@ router = APIRouter(prefix="/courses", tags=["Revision"])
 
 @router.get("/{course_id}/revision")
 def course_revision(course_id: UUID,
+                    # The teacher previewing their course as a student sees what a
+                    # student sees. It can only narrow what is returned.
+                    approved_only: bool = Query(False),
                     db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
     """The whole course as one document, in teaching order."""
@@ -37,7 +40,8 @@ def course_revision(course_id: UUID,
     # A student revises from approved material only. A teacher sees their drafts too,
     # matching what the per-lecture view already does.
     visible = [note for note in notes
-               if user.role == UserRole.TEACHER or note.status == NoteStatus.APPROVED]
+               if (user.role == UserRole.TEACHER and not approved_only)
+               or note.status == NoteStatus.APPROVED]
 
     # `get_course_notes` returns newest first, which is right for "what is new" and
     # wrong here: a unit is revised in the order it was taught, because lecture four

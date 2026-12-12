@@ -186,3 +186,34 @@ def test_a_definition_keeps_its_explanation():
     gyration = next(item for item in document["definitions"]
                     if item["text"] == "Radius of gyration")
     assert gyration["detail"] == "I = Mk^2"
+
+
+def test_student_view_asks_for_approved_notes_only(monkeypatch):
+    """A teacher previewing as a student used to see drafts counted in the sheet."""
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from app.api.v1 import revision as route
+    from app.core.constants import NoteStatus, UserRole
+
+    course = SimpleNamespace(id=uuid4(), code="CS201", name="Data Structures")
+    notes = [SimpleNamespace(title="Approved lecture", content={"title": "A"},
+                             status=NoteStatus.APPROVED, created_at=datetime(2026, 12, 1)),
+             SimpleNamespace(title="Draft lecture", content={"title": "D"},
+                             status=NoteStatus.DRAFT, created_at=datetime(2026, 12, 2))]
+    monkeypatch.setattr(route, "CourseService", lambda db: SimpleNamespace(
+        get_course_for_user=lambda course_id, user: course))
+    monkeypatch.setattr(route, "NoteService", lambda db: SimpleNamespace(
+        get_course_notes=lambda course_id: notes))
+    seen = []
+    monkeypatch.setattr(route, "build_revision", lambda items: seen.append(
+        [title for title, _ in items]) or {})
+    teacher = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
+
+    route.course_revision(course.id, approved_only=False, db=Mock(), user=teacher)
+    preview = route.course_revision(course.id, approved_only=True, db=Mock(), user=teacher)
+
+    assert seen == [["Approved lecture", "Draft lecture"], ["Approved lecture"]]
+    assert "1 lecture note(s) are not approved yet" in preview["note"]

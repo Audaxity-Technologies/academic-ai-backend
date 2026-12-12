@@ -43,6 +43,8 @@ def catch_up(course_id: UUID,
              # default window ended a day early for anyone east of Greenwich, which
              # for an India-facing product is every student.
              timezone: str = Query("UTC", min_length=1, max_length=80),
+             # Student view: the teacher sees what a student sees. Only narrows.
+             approved_only: bool = Query(False),
              db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
     """The lectures taught in a window the student chose, and a route through each."""
@@ -67,7 +69,8 @@ def catch_up(course_id: UUID,
     ).all()
 
     visible = [(lecture, note) for lecture, note in rows
-               if user.role == UserRole.TEACHER or note.status == NoteStatus.APPROVED]
+               if (user.role == UserRole.TEACHER and not approved_only)
+               or note.status == NoteStatus.APPROVED]
 
     # Which lectures already have a spoken lecture written, and how many flashcards
     # exist, so the plan can say what starts instantly and what needs a moment.
