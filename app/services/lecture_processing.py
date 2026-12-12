@@ -31,6 +31,8 @@ from app.ai.pipeline.chunking import chunk_transcript
 from app.ai.pipeline.lecture_pipeline import process_lecture
 from app.core.constants import LectureSourceType, LectureStatus
 from app.models.lecture import Lecture
+from app.models.syllabus import SyllabusTopic
+from app.models.teaching_plan import PlannedClassTopic
 from app.models.transcript import Transcript
 from app.services.lecture_service import LectureService
 from app.services.lecture_submissions import release
@@ -156,8 +158,32 @@ def _notes_from_transcript(db: Session, lecture: Lecture) -> None:
     _complete(service, lecture)
 
 
+def planned_topic_titles(db: Session, lecture: Lecture) -> list[str]:
+    """The syllabus topics planned for the class this lecture was recorded in.
+
+    Only the class's own planned topics, in plan order, are used as transcription
+    hints: a hint the lecture never covers can pull an unclear word towards it. A
+    lecture recorded outside a planned class gets no hints. Hints only help, so a
+    failure to read them is logged and transcription goes ahead without them.
+    """
+    if not getattr(lecture, "planned_class_id", None):
+        return []
+    try:
+        titles = db.scalars(
+            select(SyllabusTopic.title)
+            .join(PlannedClassTopic, PlannedClassTopic.syllabus_topic_id == SyllabusTopic.id)
+            .where(PlannedClassTopic.planned_class_id == lecture.planned_class_id)
+            .order_by(PlannedClassTopic.position)
+        ).all()
+        return [title for title in titles if isinstance(title, str) and title.strip()]
+    except Exception:
+        logger.exception("Could not read planned topics for lecture %s", lecture.id)
+        return []
+
+
 def _notes_from_audio(db: Session, lecture: Lecture) -> None:
-    result = process_lecture(lecture.source_path)
+    result = process_lecture(lecture.source_path,
+                             topic_hints=planned_topic_titles(db, lecture))
     service = LectureService(db)
     service.save_transcript(
         lecture=lecture,

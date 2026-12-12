@@ -149,3 +149,33 @@ def test_whisper_generator_preserves_offsets(monkeypatch):
     assert result["transcript"] == "Atomicity means all or nothing."
     assert [(item["start"], item["end"]) for item in result["segments"]] == [(1, 2), (2, 4)]
 
+
+
+def test_planned_topics_become_one_hotwords_hint(monkeypatch):
+    from app.ai.speech import transcription
+
+    model = Mock()
+    model.transcribe.return_value = iter([]), SimpleNamespace(language="en")
+    monkeypatch.setattr(transcription, "get_model", lambda: model)
+    transcription.transcribe_audio("fixture.wav", topic_hints=["Reflexive pronouns", " reflexive  pronouns ", "", "Intensive pronouns"])
+    assert model.transcribe.call_args.kwargs["hotwords"] == (
+        "Topics covered in this lecture: Reflexive pronouns; Intensive pronouns.")
+
+
+def test_no_planned_topics_means_no_hint(monkeypatch):
+    from app.ai.speech import transcription
+
+    model = Mock()
+    model.transcribe.return_value = iter([]), SimpleNamespace(language="en")
+    monkeypatch.setattr(transcription, "get_model", lambda: model)
+    transcription.transcribe_audio("fixture.wav")
+    assert "hotwords" not in model.transcribe.call_args.kwargs
+    assert transcription.topic_hint([" ", None]) is None
+
+
+def test_a_long_plan_is_cut_to_whole_topics_within_the_prompt_budget():
+    from app.ai.speech import transcription
+
+    hint = transcription.topic_hint([f"Topic number {i} with a fairly long title" for i in range(40)])
+    assert len(hint) <= transcription.MAX_HINT_CHARS
+    assert hint.endswith("title.")

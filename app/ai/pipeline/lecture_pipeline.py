@@ -15,7 +15,7 @@ DEBUG_DIR = Path("debug_outputs")
 DEBUG_DIR.mkdir(exist_ok=True)
 
 
-def process_lecture(file_path: str) -> dict:
+def process_lecture(file_path: str, topic_hints: list[str] | None = None) -> dict:
     # Create timestamped debug folder
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_dir = DEBUG_DIR / f"{Path(file_path).stem}_{timestamp}"
@@ -23,7 +23,7 @@ def process_lecture(file_path: str) -> dict:
 
     print(f"[DEBUG] Session folder: {session_dir}")
 
-    transcription_result = transcribe_audio(file_path)
+    transcription_result = transcribe_audio(file_path, topic_hints=topic_hints)
 
     transcript = transcription_result["transcript"]
     segments = transcription_result.get("segments", [])

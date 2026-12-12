@@ -297,7 +297,7 @@ def test_the_background_run_transcribes_audio_and_saves_both(monkeypatch, tmp_pa
     lecture.source_path = "uploads/lecture.wav"
     content = {"title": "Spoken", "summary": "", "learning_objectives": [], "sections": [],
                "questions_and_answers": [], "revision_summary": None}
-    monkeypatch.setattr(lecture_processing, "process_lecture", lambda path: {
+    monkeypatch.setattr(lecture_processing, "process_lecture", lambda path, topic_hints=None: {
         "transcript": "Original spoken lecture", "notes": content, "pdf": "outputs/test.pdf",
         "html": "outputs/test.html", "debug_folder": "debug_outputs/test"})
     lecture_processing.process(db, lecture.id)
@@ -608,3 +608,31 @@ def test_only_a_failed_lecture_of_your_own_can_be_retried(environment, monkeypat
     e.user.role = UserRole.STUDENT
     assert e.client.post(f"/api/v1/lectures/{lecture.id}/retry").status_code == 403
     assert queued == []
+
+
+def test_an_audio_lecture_is_transcribed_with_its_planned_topics(monkeypatch, tmp_path):
+    from app.core.constants import LectureSourceType
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    lecture.source_type = LectureSourceType.AUDIO
+    lecture.source_path = "lecture.wav"
+    lecture.planned_class_id = uuid4()
+    db.scalars.return_value.all.return_value = ["Reflexive pronouns", "Intensive pronouns"]
+    seen = {}
+
+    def fake_pipeline(path, topic_hints=None):
+        seen["hints"] = topic_hints
+        return {"transcript": "t", "language": "en", "segments": [], "notes": {"title": "T"},
+                "pdf": "p", "html": "h", "debug_folder": str(tmp_path / "d")}
+
+    monkeypatch.setattr(lecture_processing, "process_lecture", fake_pipeline)
+    lecture_processing.process(db, lecture.id)
+    assert seen["hints"] == ["Reflexive pronouns", "Intensive pronouns"]
+
+
+def test_a_lecture_outside_a_planned_class_gets_no_hints_and_lookup_failures_are_harmless():
+    from app.services import lecture_processing
+    db = Mock()
+    assert lecture_processing.planned_topic_titles(db, SimpleNamespace(id=uuid4(), planned_class_id=None)) == []
+    db.scalars.side_effect = RuntimeError("db down")
+    assert lecture_processing.planned_topic_titles(db, SimpleNamespace(id=uuid4(), planned_class_id=uuid4())) == []
