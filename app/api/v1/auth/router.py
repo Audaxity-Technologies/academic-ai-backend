@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.database.dependencies.database import get_db
@@ -31,6 +31,8 @@ def register(
 )
 def login(
     request: LoginRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
 ):
-    return AuthService(db).login(request)
+    address = http_request.client.host if http_request.client else None
+    return AuthService(db).login(request, client_address=address)

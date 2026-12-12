@@ -1,3 +1,6 @@
+import secrets
+from functools import lru_cache
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -6,10 +9,17 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.core.login_throttle import login_throttle
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import LoginRequest, TokenResponse
 from app.schemas.user import UserCreate
+
+
+@lru_cache(maxsize=1)
+def _unknown_user_hash() -> str:
+    """A hash no password matches, checked when the email has no account."""
+    return hash_password(secrets.token_urlsafe(32))
 
 
 class AuthService:
@@ -40,13 +50,23 @@ class AuthService:
 
         return user
 
-    def login(self, request: LoginRequest) -> TokenResponse:
+    def login(self, request: LoginRequest, client_address: str | None = None) -> TokenResponse:
+        wait = login_throttle.retry_after(request.email, client_address)
+        if wait:
+            minutes = max(1, -(-wait // 60))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=("Too many sign-in attempts. Try again in "
+                        f"{minutes} minute{'s' if minutes != 1 else ''}."),
+                headers={"Retry-After": str(wait)},
+            )
         user = self.user_repository.get_by_email(request.email)
 
-        if user is None or not verify_password(
-            request.password,
-            user.password_hash,
-        ):
+        # An unknown email still pays for one hash check, so the response time does
+        # not reveal which addresses have accounts.
+        stored_hash = user.password_hash if user is not None else _unknown_user_hash()
+        if not verify_password(request.password, stored_hash) or user is None:
+            login_throttle.failed(request.email, client_address)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
@@ -59,6 +79,7 @@ class AuthService:
                 detail="User account is inactive",
             )
 
+        login_throttle.succeeded(request.email)
         access_token = create_access_token(str(user.id), user.password_hash)
 
         return TokenResponse(
