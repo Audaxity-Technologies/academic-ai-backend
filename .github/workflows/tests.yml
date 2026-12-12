@@ -1,0 +1,43 @@
+# Run the tests on every push and pull request.
+#
+# 671 tests that nobody is obliged to run will rot, and the ones that rot first
+# are the ones about what this product refuses to do — they only fail when
+# somebody removes a refusal, which is exactly when nobody is looking.
+#
+# No database service: this suite runs against mocked sessions and does not need
+# PostgreSQL. The `*_postgres.py` tests that do are skipped unless
+# AUDAXITY_DATABASE_INTEGRATION=1, which is a separate job to add once there is
+# somewhere to point it.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The application refuses to start on a placeholder secret, which is the
+      # behaviour we want — so CI supplies a real-shaped one that is obviously
+      # not a production value.
+      JWT_SECRET_KEY: ci-only-not-a-real-secret-at-least-32-chars
+      DATABASE_URL: postgresql+psycopg://test:test@localhost/audaxity_test_unused
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest "fakeredis[lua]>=2.23"
+
+      - name: Test
+        run: python -m pytest -q

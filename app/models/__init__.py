@@ -14,6 +14,10 @@ from app.models.syllabus_subtopic import SyllabusSubtopic
 from app.models.syllabus_topic_link import SyllabusTopicLink
 from app.models.conversation import ConversationThread, ConversationMessage
 from app.models.course_invitation import CourseInvitation
+from app.models.recording_consent import (
+    CourseRecordingNotice,
+    RecordingConsent,
+)
 
 from app.models.practice_exam import PracticeExam
 from app.models.question_paper import QuestionPaper
@@ -77,6 +81,8 @@ __all__ = [
     "SyllabusMapping",
     "RAGChunk",
     "CourseInvitation",
+    "CourseRecordingNotice",
+    "RecordingConsent",
     "ConversationThread",
     "ConversationMessage",
     "Institution",

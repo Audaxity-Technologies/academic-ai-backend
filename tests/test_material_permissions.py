@@ -558,6 +558,12 @@ def _stub_submission(e, monkeypatch, tmp_path, release_claims=True):
             lecture_submissions.release(claim_key)
         return "in-process"
     monkeypatch.setattr(lectures, "enqueue_lecture", queue)
+    # These tests are about storing and queueing a submission. The separate
+    # question of whether the class was told it is recorded has its own gate and
+    # its own tests (`test_recording_consent.py`), including one that asserts a
+    # submission is refused without it; here the class has been told.
+    monkeypatch.setattr(lectures.RecordingConsentService, "require_notice",
+                        lambda self, course_id: None)
     return service, queued
 
 
@@ -612,10 +618,35 @@ def test_the_same_transcript_is_not_queued_twice_while_its_notes_are_made(enviro
     assert third.status_code != 409
 
 
+def test_a_class_that_was_never_told_cannot_be_recorded(environment, monkeypatch, tmp_path):
+    """The gate, through the route rather than the service.
+
+    The service refusing is worth nothing if the endpoint never asks it, and
+    every other submission test here stubs the gate out — so one test has to
+    leave it in place and watch a real submission bounce off it.
+    """
+    e = environment
+    folder = tmp_path / "uploads"; folder.mkdir()
+    monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+
+    response = e.client.post(
+        "/api/v1/lectures/upload",
+        data={"course_id": str(e.course.id)},
+        files={"file": ("lecture.wav", b"audio bytes", "audio/wav")})
+
+    assert response.status_code == 409
+    assert "has not been told" in response.json()["detail"]
+    # And nothing was written while being refused.
+    assert list(folder.iterdir()) == []
+
+
 def test_a_refused_upload_leaves_no_file_behind(environment, monkeypatch, tmp_path):
     e = environment
     folder = tmp_path / "uploads"; folder.mkdir()
     monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+    # The refusal under test is the empty file, not the consent gate.
+    monkeypatch.setattr(lectures.RecordingConsentService, "require_notice",
+                        lambda self, course_id: None)
     response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id)}, files={"file": ("lecture.wav", b"", "audio/wav")})
     assert response.status_code == 422
     assert list(folder.iterdir()) == []

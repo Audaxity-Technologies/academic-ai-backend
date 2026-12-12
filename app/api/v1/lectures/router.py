@@ -25,6 +25,7 @@ from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
 from app.services.job_queue import enqueue_lecture
+from app.services.recording_consent_service import RecordingConsentService
 from app.services.lecture_processing import reclaim_if_orphaned
 from app.services.lecture_submissions import fingerprint, hold, reject_saved_transcript, release
 from app.core.constants import UserRole, NoteStatus
@@ -117,6 +118,10 @@ def upload_lecture(
     if extension not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".flac"}:
         file.file.close()
         raise HTTPException(status_code=422, detail="Choose a supported audio file")
+    # Before a single byte is stored: a class that has not been told it is
+    # recorded does not get recorded. After the file check, so that a wrong file
+    # is named as a wrong file rather than answered with a consent error.
+    RecordingConsentService(db).require_notice(course_id)
     file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}{extension}"
     digest = hashlib.sha256()
     claim_key = None
@@ -174,6 +179,10 @@ def process_transcript(
     linked_class = checked_planned_class(db, request.course_id, request.planned_class_id)
     if not request.transcript.strip():
         raise HTTPException(status_code=422, detail="Transcript cannot be blank")
+    # A pasted transcript is a recording of the same class by another route, so
+    # the same gate applies — after the content check, so an empty paste is
+    # named as an empty paste.
+    RecordingConsentService(db).require_notice(request.course_id)
     # A double click or a second submission must not create a second copy of the
     # same lecture: the saved transcript is checked, and the content is claimed
     # until its notes are made.

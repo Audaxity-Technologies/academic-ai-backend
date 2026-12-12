@@ -8,6 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
 from app.database.dependencies.auth import get_current_user
@@ -22,6 +23,7 @@ from app.schemas.student_experience import (
 from app.schemas.course_invitation import InvitationForMe
 from app.services.course_invitation_service import CourseInvitationService
 from app.services.course_service import CourseService
+from app.services.recording_consent_service import RecordingConsentService
 from app.services.academic_context_service import (
     attach_to_course, create_context, describe_context, list_contexts,
     segment_labels, update_context,
@@ -225,3 +227,63 @@ def decline_invitation(
     """Refuse the invitation. The teacher sees that it was answered."""
     invitation = CourseInvitationService(db).decline(invitation_id, current_user)
     return {"status": invitation.status}
+
+
+class RecordingAnswer(BaseModel):
+    """A student's answer about being recorded in one course."""
+
+    granted: bool
+    # Declared, never inferred: this platform has never asked for a date of
+    # birth, and guessing a child's age wrong is the expensive direction.
+    is_minor: bool = False
+    guardian_email: EmailStr | None = None
+
+
+@router.get("/courses/{course_id}/recording-consent")
+def my_recording_consent(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """What this person has said about being recorded in this course."""
+    service = RecordingConsentService(db)
+    service.course_for(course_id, current_user)
+    row = service.mine(course_id, current_user)
+    if row is None:
+        return {"answered": False}
+    return {
+        "answered": True,
+        "decision": row.decision,
+        "is_minor": row.is_minor,
+        "decided_at": row.decided_at,
+        "withdrawn_at": row.withdrawn_at,
+    }
+
+
+@router.post("/courses/{course_id}/recording-consent")
+def answer_recording_consent(
+    course_id: UUID,
+    body: RecordingAnswer,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Agree, or object, to being recorded in this course."""
+    service = RecordingConsentService(db)
+    course = service.course_for(course_id, current_user)
+    row = service.answer(
+        course, current_user, granted=body.granted, is_minor=body.is_minor,
+        guardian_email=str(body.guardian_email) if body.guardian_email else None)
+    return {"decision": row.decision, "decided_at": row.decided_at}
+
+
+@router.delete("/courses/{course_id}/recording-consent")
+def withdraw_recording_consent(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Withdraw an agreement given earlier. A right, not an edit."""
+    service = RecordingConsentService(db)
+    course = service.course_for(course_id, current_user)
+    row = service.withdraw(course, current_user)
+    return {"decision": row.decision, "withdrawn_at": row.withdrawn_at}

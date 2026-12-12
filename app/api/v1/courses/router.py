@@ -20,6 +20,10 @@ from app.schemas.course_invitation import (
 from app.schemas.user import UserResponse
 from app.services.course_invitation_service import CourseInvitationService
 from app.services.course_service import CourseService
+from app.services.recording_consent_service import (
+    NOTICE_TEXT,
+    RecordingConsentService,
+)
 
 from app.schemas.syllabus import (
     SyllabusTopicCreate,
@@ -280,3 +284,68 @@ def delete_syllabus_topic(
         topic_id=topic_id,
         teacher=current_user,
     )
+
+
+@router.get("/{course_id}/recording-notice")
+def recording_notice(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """What the class must be told, and whether it has been.
+
+    Readable by students as well as the teacher: a person being recorded is
+    entitled to read the same words their teacher confirmed.
+    """
+    service = RecordingConsentService(db)
+    # Not `CourseService.get_course`: that answers for teachers and refuses
+    # students, and a student being recorded is entitled to read this.
+    service.course_for(course_id, current_user)
+    notice = service.notice_for(course_id)
+    return {
+        "text": notice.notice_text if notice else NOTICE_TEXT,
+        "acknowledged": notice is not None,
+        "acknowledged_at": notice.acknowledged_at if notice else None,
+    }
+
+
+@router.post("/{course_id}/recording-notice", status_code=status.HTTP_201_CREATED)
+def confirm_recording_notice(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The teacher confirms the class has been told. Recording unlocks."""
+    course = CourseService(db).get_course(course_id, current_user)
+    notice = RecordingConsentService(db).acknowledge(course, current_user)
+    return {"acknowledged": True, "acknowledged_at": notice.acknowledged_at}
+
+
+@router.get("/{course_id}/recording-objections")
+def recording_objections(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Students who declined or withdrew, for the teacher to act on.
+
+    Software cannot remove a voice from a recording of a room. A person can
+    move a student, stop recording that class, or talk to the family — so the
+    objection is put in front of the person who can act on it.
+    """
+    course = CourseService(db).get_course(course_id, current_user)
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_THE_TEACHERS)
+    service = RecordingConsentService(db)
+    rows = service.objections(course.id)
+    names = {student.id: student.full_name for student in course.students}
+    return [
+        {
+            "student": names.get(row.user_id, "A student"),
+            "decision": row.decision,
+            "is_minor": row.is_minor,
+            "decided_at": row.decided_at,
+            "withdrawn_at": row.withdrawn_at,
+        }
+        for row in rows
+    ]
