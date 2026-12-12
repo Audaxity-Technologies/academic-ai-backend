@@ -11,6 +11,7 @@ from app.schemas.conversation import (
     ConversationThreadResponse, ConversationWithMessages, ExplanationLevel,
 )
 from app.services.conversation_service import ConversationService
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
 
@@ -39,7 +40,7 @@ def get_conversation(thread_id: UUID, db: Session = Depends(get_db),
     )
 
 
-@router.post("/{thread_id}/messages", response_model=ConversationMessageResponse)
+@router.post("/{thread_id}/messages", dependencies=[Depends(spend_ai_allowance)], response_model=ConversationMessageResponse)
 def add_message(thread_id: UUID, body: ConversationMessageCreate,
                 explanation_level: ExplanationLevel | None = None,
                 db: Session = Depends(get_db), user: User = Depends(get_current_user)):

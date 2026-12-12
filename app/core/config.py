@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     # class is not signed out mid-upload. Renewals stop this long after the
     # password was last typed.
     SESSION_MAX_HOURS: int = Field(default=12, ge=1, le=24 * 30)
+    # Requests that spend AI capacity, per person (app/core/ai_allowance.py).
+    AI_REQUESTS_PER_WINDOW: int = Field(default=40, ge=1, le=10000)
+    AI_WINDOW_MINUTES: int = Field(default=10, ge=1, le=24 * 60)
 
     model_config = SettingsConfigDict(
         env_file=".env",

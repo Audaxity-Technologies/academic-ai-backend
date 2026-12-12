@@ -12,6 +12,7 @@ from app.rag.indexer import index_course
 from app.rag.service import answer_question
 from app.schemas.search import IndexResponse, RAGResponse
 from app.services.course_service import CourseService
+from app.core.ai_allowance import spend_ai_allowance
 
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ def index_course_content(
 @router.get(
     "/",
     response_model=RAGResponse,
+    dependencies=[Depends(spend_ai_allowance)],
 )
 def search_knowledge(
     query: str = Query(

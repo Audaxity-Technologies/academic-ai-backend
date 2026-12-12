@@ -19,6 +19,7 @@ from app.services.lecture_script_service import (
 )
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(prefix="/notes", tags=["Lecture mode"])
 
@@ -66,7 +67,7 @@ def get_lecture(note_id: UUID, style: str | None = None,
     return describe(script, note)
 
 
-@router.post("/{note_id}/lecture", response_model=LectureScriptResponse,
+@router.post("/{note_id}/lecture", dependencies=[Depends(spend_ai_allowance)], response_model=LectureScriptResponse,
              status_code=status.HTTP_201_CREATED)
 def write_lecture(note_id: UUID, body: LectureScriptRequest,
                   db: Session = Depends(get_db),

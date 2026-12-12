@@ -11,6 +11,7 @@ from app.schemas.practice_exam import (
     SelfRating,
 )
 from app.services.practice_exam_service import PracticeExamService, detail, summarize
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(prefix="/practice-exams", tags=["Practice exams"])
 
@@ -41,7 +42,7 @@ def list_exams(course_id: UUID, db: Session = Depends(get_db), user: User = Depe
     return [summarize(exam) for exam in PracticeExamService(db, user).list_exams(course_id)]
 
 
-@router.post("", response_model=ExamDetail, status_code=201)
+@router.post("", dependencies=[Depends(spend_ai_allowance)], response_model=ExamDetail, status_code=201)
 def create_exam(body: ExamCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return detail(PracticeExamService(db, user).create(body))
 
@@ -51,7 +52,7 @@ def get_exam(exam_id: UUID, db: Session = Depends(get_db), user: User = Depends(
     return detail(PracticeExamService(db, user).get_exam(exam_id))
 
 
-@router.post("/{exam_id}/submit", response_model=ExamDetail)
+@router.post("/{exam_id}/submit", dependencies=[Depends(spend_ai_allowance)], response_model=ExamDetail)
 def submit_exam(exam_id: UUID, body: ExamSubmission,
                 db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Grade a submission. Submitting an already-graded set returns it unchanged."""

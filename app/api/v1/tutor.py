@@ -20,6 +20,7 @@ from app.schemas.tutor import (
     TutorQuestion, TutorSpeechRequest, TutorVoices,
 )
 from app.services.tutor_service import TutorService
+from app.core.ai_allowance import spend_ai_allowance
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tutor", tags=["AI tutor"])
@@ -58,7 +59,7 @@ def get_conversation(thread_id: UUID, db: Session = Depends(get_db),
     )
 
 
-@router.post("/conversations/{thread_id}/messages", response_model=ConversationMessageResponse)
+@router.post("/conversations/{thread_id}/messages", dependencies=[Depends(spend_ai_allowance)], response_model=ConversationMessageResponse)
 def ask(thread_id: UUID, body: TutorQuestion, db: Session = Depends(get_db),
         user: User = Depends(get_current_user)):
     return TutorService(db).ask(
@@ -74,7 +75,7 @@ def delete_conversation(thread_id: UUID, db: Session = Depends(get_db),
     TutorService(db).delete(user, thread_id)
 
 
-@router.post("/transcribe", response_model=TranscriptionResponse)
+@router.post("/transcribe", dependencies=[Depends(spend_ai_allowance)], response_model=TranscriptionResponse)
 async def transcribe(audio: UploadFile = File(...), user: User = Depends(get_current_user)):
     """Turn a spoken question into text. The audio is not stored."""
     suffix = Path(audio.filename or "").suffix.lower()
@@ -110,7 +111,7 @@ def voices(user: User = Depends(get_current_user)):
     }
 
 
-@router.post("/speech", response_class=Response,
+@router.post("/speech", dependencies=[Depends(spend_ai_allowance)], response_class=Response,
              responses={200: {"content": {"audio/wav": {}}}})
 def speech(body: TutorSpeechRequest, user: User = Depends(get_current_user)):
     """One part of a tutor answer, spoken in the chosen natural voice (WAV)."""

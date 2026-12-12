@@ -13,6 +13,7 @@ from app.schemas.flashcard import (
 )
 from app.services.flashcard_revision import grade_for
 from app.services.flashcard_service import FlashcardService
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(prefix="/flashcards", tags=["Flashcards"])
 
@@ -86,7 +87,7 @@ def create(body: CardCreate, db: Session = Depends(get_db), user: User = Depends
     return FlashcardService(db, user).create(body)
 
 
-@router.post("/generate", response_model=list[FlashcardResponse], status_code=201)
+@router.post("/generate", dependencies=[Depends(spend_ai_allowance)], response_model=list[FlashcardResponse], status_code=201)
 def generate(body: GenerateCards, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return FlashcardService(db, user).generate(body)
 

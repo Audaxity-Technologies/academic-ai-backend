@@ -18,6 +18,7 @@ from app.schemas.question_paper import PaperAnalysis, PaperDetail, PaperSummary
 from app.services.course_service import CourseService
 from app.services.question_paper_service import QuestionPaperService, analyze_papers
 from app.ai.llm.llm_client import ai_failure_detail
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(prefix="/question-papers", tags=["Past papers"])
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ UPLOAD_DIR = Path("uploads/question-papers")
 MAX_UPLOAD = 20 * 1024 * 1024
 
 
-@router.post("", response_model=PaperDetail, status_code=201)
+@router.post("", dependencies=[Depends(spend_ai_allowance)], response_model=PaperDetail, status_code=201)
 def upload(course_id: UUID = Form(...), file: UploadFile = File(...),
            exam_year: int | None = Form(None, ge=1900, le=2100), native_pdf: bool = Form(False),
            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -103,7 +104,7 @@ def original(paper_id: UUID, db: Session = Depends(get_db), user: User = Depends
 
 
 
-@router.post("/{paper_id}/questions/{index}/explanation", response_model=RAGResponse)
+@router.post("/{paper_id}/questions/{index}/explanation", dependencies=[Depends(spend_ai_allowance)], response_model=RAGResponse)
 def explain(paper_id: UUID, index: int = PathParam(ge=0), db: Session = Depends(get_db),
             user: User = Depends(get_current_user)):
     paper = QuestionPaperService(db, user).get_paper(paper_id)
