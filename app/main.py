@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.v1.router import api_router
+from app.core.logging import RequestIdMiddleware, setup_logging
 from app.middleware.cors import setup_cors
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def lifespan(_: FastAPI):
     """
     import os
 
+    setup_logging(os.getenv("LOG_LEVEL", "INFO"))
     refuse_unsafe_start()
     if os.getenv("AUDAXITY_SKIP_MODEL_WARMUP") == "1":
         logger.info("Skipping embedding model warm-up (AUDAXITY_SKIP_MODEL_WARMUP=1)")
@@ -65,6 +67,10 @@ app = FastAPI(
 
 app.include_router(api_router)
 
+# Inside CORS (middleware added later runs first), so the JSON answer to an
+# unexpected error still carries CORS headers and the website can show its
+# reference instead of reporting a connection failure.
+app.add_middleware(RequestIdMiddleware)
 setup_cors(app)
 
 
