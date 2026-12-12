@@ -1,0 +1,22 @@
+# Secrets and local state never go into an image.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.git/
+# Runtime data lives on mounted volumes, not in the image.
+uploads/
+outputs/
+debug_outputs/
+syllabus_output/
+evaluation_runs/
+scratch/
+*.log
+*.wav
+*.mp3
+*.m4a
+*.pdf
+AUDAXITY_LECTURE_AUDIO_TEST.md

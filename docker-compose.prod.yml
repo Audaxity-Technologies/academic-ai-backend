@@ -1,0 +1,76 @@
+# Audaxity on one server: database, API, website and an HTTPS proxy.
+# Read DEPLOYMENT.md first. Every secret comes from a .env.production file
+# next to this one (never committed), for example:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Migrations are a separate, deliberate step:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api alembic upgrade head
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: audaxity
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: audaxity
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audaxity -d audaxity && psql -U audaxity -d audaxity -c 'select 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    # No published port: only the API reaches the database.
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://audaxity:${POSTGRES_PASSWORD}@db:5432/audaxity
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
+      CORS_ORIGINS: https://${SITE_DOMAIN:?set SITE_DOMAIN}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - uploads:/app/uploads
+      - outputs:/app/outputs
+      - debug_outputs:/app/debug_outputs
+      - syllabus_output:/app/syllabus_output
+      - model_cache:/app/.cache
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # Reached only through the proxy. FORWARDED_ALLOW_IPS "*" is safe only because
+    # this port is not published: nothing but the proxy can connect.
+
+  web:
+    build:
+      context: ../academic-ai-frontend
+      args:
+        VITE_API_URL: https://${API_DOMAIN:?set API_DOMAIN}
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api, web]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:
+  outputs:
+  debug_outputs:
+  syllabus_output:
+  model_cache:
+  caddy_data:

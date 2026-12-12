@@ -1,0 +1,32 @@
+# HTTPS for both addresses. Caddy obtains and renews the certificates itself once
+# both domains' DNS records point at this server and ports 80 and 443 are open.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+	reverse_proxy web:3000
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	# Lecture recordings are up to 250 MB.
+	request_body {
+		max_size 260MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+	reverse_proxy api:8000 {
+		# Notes are made in the background, but uploads of long recordings on slow
+		# connections still take minutes.
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+}
