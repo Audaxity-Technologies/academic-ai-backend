@@ -51,6 +51,17 @@ The API stops at start-up, with a message in the logs, if:
 
 `CORS_ORIGINS` is set from `SITE_DOMAIN` by the compose file.
 
+## Other settings (optional, with their defaults)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | 60 | Lifetime of a sign-in token. The website renews it while it is open. |
+| `SESSION_MAX_HOURS` | 12 | Renewals stop this long after the password was typed; then the person signs in again. |
+| `AI_REQUESTS_PER_WINDOW` / `AI_WINDOW_MINUTES` | 40 / 10 | Per-person allowance on AI requests (tutor, flashcards, practice exams, voice). Beyond it the API answers 429. |
+| `LOG_LEVEL` | INFO | Every log line carries the request id; an unexpected error tells the user a reference that matches it. |
+
+Sign-in attempts are limited to 5 wrong passwords per email, or 30 per address, in 15 minutes.
+
 ## Updating
 
 ```
@@ -89,7 +100,8 @@ To restore, stop the API, run `pg_restore --clean --if-exists -d audaxity` into 
 
 ## Known limits (before scaling past one server)
 
-- **One API process.** Lecture processing runs as in-process background tasks, and the sign-in attempt limit counts in memory. Running several API processes would need a job queue (for example Redis with RQ or Celery) and a shared store for the limiter.
+- **No password recovery yet.** A person who forgets their password cannot reset it. Email reset needs an email provider (SMTP or a service such as SendGrid).
+- **One API process.** Lecture processing runs as in-process background tasks, and the sign-in and AI-request limits count in memory. Running several API processes would need a job queue (for example Redis with RQ or Celery) and a shared store for the limiter.
 - **Files on local volumes.** Running several servers needs object storage (S3-compatible) instead.
 - **No error tracking** is wired in.
 - **AI capacity** is the main operational risk; see prerequisite 4.

@@ -45,3 +45,9 @@ Cycles 45–50 are on `main`: retry for failed lectures (`POST /lectures/{id}/re
 - **Config note:** `CORS_ORIGINS` no longer contains `*`. A throwaway frontend on another port needs `CORS_ORIGINS=http://localhost:5174` on its backend (the scratch API on 8001 is started that way).
 - **Throwaway test setup in use:** database `academic_seedtest` (scratchpad `scratchdb.py`), API on 8001, website on 5174, `e2e_*.py` scripts and `e2e_state.json` in the scratchpad. Drop the database and stop both servers when finished; delete the test lecture's `debug_outputs/<id>_20261212_*` and `outputs/` files after checking them.
 - **Next:** finish the real recording → notes → student question check; then the medium backlog in the log (enrolment privacy, Student view revision sheet, account deletion/retention, error tracking).
+
+## Update 2026-12-12 (end of day) — cycles 59–64
+- **Done since the last update:** real recording → notes → student tutor verified with real AI; per-person AI allowance; Student view Revise/Catch-up; React Router 8.5.4 and `npm audit` 0; request ids and error references; tests no longer write into `outputs/`. Throwaway setup removed; demo API (8000) and website (5173) running the final code.
+- **Heads:** backend `f8a2400` plus the docs commit for these files; frontend `3f28954`. Both pushed to the branch and `main`.
+- **Waiting on the user:** password recovery approach; whether to run `pip-audit` (blocked by the permission guard).
+- **Next recommended action:** implement password recovery once decided; then enrolment privacy (invite-and-accept) and account deletion, both of which need a product decision first; then build and run the API image on a machine with disk space.

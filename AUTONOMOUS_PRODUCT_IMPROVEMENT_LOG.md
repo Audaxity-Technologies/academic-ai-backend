@@ -378,3 +378,37 @@ Brief: take Audaxity to production readiness across every dimension (security, d
 
 ### Cycle 58 — slide fixes *(backend `c7d0bc0`)*
 - The real AI deck for the same class (14 slides, 3.9 min) was rendered through PowerPoint. Content is accurate and varied (roadmap, diagrams, table, comparison, misconception, case study, questions). Two layout defects: points on a crowded concept slide ran under the takeaway bar, cut mid-sentence; five-step flows broke labels mid-word ("Replicati / on"). Points that do not fit now go to the speaker notes; layered diagrams turn top to bottom when a word would not fit. Re-rendered: both slides clean. 2 new tests (the overflow test fails without the fix).
+
+### Cycle 59 — real recording, notes and student questions (verified, no change needed)
+- Real 19-minute browser recording (DSA, BFS) uploaded on the throwaway database: 202 at once, notes ready in 166 s (faster-whisper base on CPU, Gemini for notes). Notes accurate and well structured (5 sections, 5 objectives, 5 Q&A). Draft hidden from the student until approved, visible after.
+- Student tutor on the approved lecture: answers in 1–3 s with citations to note sections and the transcript; a follow-up ("And why do we need the visited array in that case?") answered in context; an off-topic question (CAP theorem, from another course the student is not in) answered "I couldn't find this in the notes" with a separately labelled general explanation and no citations. Student course page renders the real notes.
+
+### Cycle 60 — per-person AI allowance *(backend `455ad66`, cost/security)*
+- Nothing limited AI requests; one script could spend the shared provider budget. Tutor and companion answers, voice transcription and speech, search answers, flashcard generation, practice-exam creation and grading, question-paper upload and explanations, and lecture scripts count against `AI_REQUESTS_PER_WINDOW` (40 per 10 minutes per person) and answer 429 with `Retry-After` beyond it. Lecture-voice playback is not counted. 2 tests, including one through the real app.
+
+### Cycle 61 — Student view: Revise and Catch-up *(backend `9e502ed`, frontend `8f06063`)*
+- Both screens counted the teacher's drafts in Student view. They accept `approved_only=true` (only narrows); Student view passes it. Checked on the way that only a course's own teacher can reach its drafts (no leak). Live: teacher 1 lecture, preview 0 with the "not approved yet" line.
+
+### Cycle 62 — dependency vulnerabilities *(frontend `3f28954`, security)*
+- `npm audit`: 13 in production dependencies (1 critical cross-spawn, 6 high including React Router's unauthenticated SSR denial of service and turbo-stream prototype pollution, body-parser DoS). React Router 8.4.0 → 8.5.4 (same major) plus `npm audit fix`: 0 remaining (production and dev). Typecheck, 27 tests, build, and 10 teacher and student pages checked in the browser.
+- **Python dependencies not audited:** running `pip-audit` (downloaded with `uvx`) was blocked by the session's permission guard. Run it yourself or allow it.
+
+### Cycle 63 — request ids and error references *(backend `bbd17ff`, operations)*
+- Logging was never configured (app INFO lines dropped) and unhandled errors answered a bare "Internal Server Error". Every request now gets an id (the proxy's `X-Request-ID` if it is a plain token), on every log line and response; an unexpected error is logged in full and answered as JSON naming the id as a reference, inside CORS so the website can show it. httpx and similar clients log at WARNING. 5 tests.
+
+### Cycle 64 — tests no longer write into `outputs/` *(backend `f8a2400`)*
+- Deck and PDF tests wrote a real .pptx into `outputs/class_materials` on every run (ten today alone). An autouse fixture points `MATERIAL_DIR` at the test's own folder; the suite now leaves the folder unchanged. Today's ten were deleted after checking the demo database does not reference them. **About 49 older orphans remain** from earlier runs (not referenced by the demo database; gitignored); left in place.
+
+### Cleanup after cycles 56–64
+- Throwaway database dropped; servers on 8001, 5174 and 8002 stopped; the copies of the recording and syllabus, the test lecture's notes, debug transcript and class materials deleted (copies verified identical to the originals first). Demo API restarted on the final code (no migration needed); demo website restarted after the dependency upgrade.
+
+## Tests run (2026-12-12, end of pass)
+- Backend: 609 passed, 9 skipped, 1 deselected (`test_lecture_voice::test_a_language_the_model_cannot_speak_is_refused`, needs `soundfile`, pre-existing).
+- Frontend: 27 passed, `tsc` clean, build passes, `npm audit` 0.
+
+## Production-readiness status (2026-12-12)
+**Not yet production-ready.** Remaining blockers and gaps, in order:
+1. **Password recovery** does not exist (decision asked: email reset needs a provider, admin reset links need none).
+2. **External prerequisites** in `DEPLOYMENT.md`: a server, DNS, a paid AI tier (Gemini returned 503/504 several times today under normal load), backups copied off the server, a privacy policy and institution agreement.
+3. **Not verified here:** building the API image (disk space), a real HTTPS deployment, a real microphone in a browser, Python dependency audit.
+4. Medium: enrolment by email in independent courses reveals names (needs invite-and-accept, a product change); no account deletion or retention policy; no error-tracking service; single API process.
