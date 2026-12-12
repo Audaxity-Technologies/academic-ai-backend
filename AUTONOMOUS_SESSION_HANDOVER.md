@@ -37,3 +37,11 @@ Cycles 41–43 are on `main`: background lecture processing, recording from insi
 
 ## Update 2026-12-11 (later)
 Cycles 45–50 are on `main`: retry for failed lectures (`POST /lectures/{id}/retry`), a guided first-course setup, Student view carried into courses, a draft notice on unapproved notes, and the sign-up role chosen first. Still open: real-microphone recording with real transcription, a real syllabus through real AI extraction, the demo plan/syllabus mismatch, and Student view's server-built screens (revision sheet) counting the teacher's drafts.
+
+## Update 2026-12-12 — production-readiness pass (cycles 51–58)
+- **Mission:** the user's "final production readiness" brief: discover and fix what stops real customers, one verified commit per issue, pushed to the branch and `main` (`git push origin improve/autonomous-pass:main` works).
+- **Done:** start-up refuses a placeholder secret or wildcard CORS; sign-in attempt limit; token renewal (`POST /auth/refresh`, website renews while open); production Dockerfile/compose/Caddy and `DEPLOYMENT.md`; AI teaching plans fitted to the printed hours; teaching PDF code indentation and glyphs; slide overflow and diagram word breaks. Details and verification in the log, cycles 51–58.
+- **Waiting on the user:** how forgotten passwords are recovered (email reset needs an email provider; admin-issued reset links need none). Nothing exists today.
+- **Config note:** `CORS_ORIGINS` no longer contains `*`. A throwaway frontend on another port needs `CORS_ORIGINS=http://localhost:5174` on its backend (the scratch API on 8001 is started that way).
+- **Throwaway test setup in use:** database `academic_seedtest` (scratchpad `scratchdb.py`), API on 8001, website on 5174, `e2e_*.py` scripts and `e2e_state.json` in the scratchpad. Drop the database and stop both servers when finished; delete the test lecture's `debug_outputs/<id>_20261212_*` and `outputs/` files after checking them.
+- **Next:** finish the real recording → notes → student question check; then the medium backlog in the log (enrolment privacy, Student view revision sheet, account deletion/retention, error tracking).

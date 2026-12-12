@@ -335,3 +335,46 @@ Throwaway database `academic_seedtest` (seeded, then dropped), its own API on 80
 
 ### Cycle 50 — checks
 - 375 px sweep of 12 student and 13 teacher routes: no sideways scroll, no unnamed controls or unlabelled fields (two hits were buttons inside a collapsed panel). Throwaway database dropped; test lecture files removed. Demo API restarted on the new code (no migration).
+
+## Production-readiness pass (2026-12-12, cycles 51–)
+
+Brief: take Audaxity to production readiness across every dimension (security, deployment, AI quality, all three roles), one verified commit per issue. AI providers were available today (Gemini intermittently 504, Groq GPT-OSS 120B up), so the core AI workflows were run for real on a throwaway database for the first time since 2026-12-06.
+
+### Audit additions (this pass)
+**Critical / high, found and fixed below:** placeholder signing secret accepted at start-up; wildcard CORS; no limit on password guessing; sign-in tokens expired after 60 minutes with no renewal (a long recording's upload got 401 and the recording was lost); no backend container, no production stack, no deployment guide; AI plans discarded or compressed to half the syllabus hours; code examples in teaching PDFs printed without indentation; black boxes for typographic characters in PDFs; slide points cut off; diagram labels broken mid-word.
+
+**Open, needs a decision (asked):** no way to recover a forgotten password (no self-service reset, no admin reset). Options: (a) email reset links, which need an email provider (SMTP or SendGrid etc., an external prerequisite); (b) institution owners/administrators issue a one-time reset link to hand to a member, which needs no email but leaves independent teachers and students without recovery; (c) both.
+
+**Open, medium:** enrolment by email in an independent course reveals whether an account exists and its name (needs invite-and-accept); no account deletion or data-retention policy; Student view's revision sheet counts teacher drafts; one-attempt AI calls fail on per-minute limits (backlog 4b); `debug_outputs/` has old sample-lecture transcripts tracked in git from before it was ignored (public course material, not user data); no error tracking service; single API process (in-process jobs and an in-memory sign-in limiter, documented in DEPLOYMENT.md).
+
+**Open, low:** teaching PDF orphans the "Suggested teaching sequence" heading at a page end; plan dates in the PDF info table are all-number; deterministic fallback splits a 2-hour guest-lecture topic into 3 sessions (ceil of 2.4); "N sessions have no date" can be off by one against the undated count.
+
+### Cycle 51 — transcription hinted with the class's planned topics *(backend `62bef93`)*
+- Committed at the user's request: work found uncommitted from an earlier session. An audio lecture recorded in a planned class passes that class's topic titles to faster-whisper as `hotwords` (capped to Whisper's prompt budget); no hints outside a planned class; a failed lookup never blocks transcription. 43 tests in the two touched files pass.
+
+### Cycle 52 — unsafe start-up refused *(backend `72db00f`, security)*
+- `JWT_SECRET_KEY` fell back to the placeholder `change_me` when unset: a server deployed without it accepted forged tokens. Start-up now stops with a clear message if the secret is missing, a known placeholder or under 32 characters, or if `CORS_ORIGINS` contains `*`. `CORS_ORIGINS` defaults to the local site and reads a comma list or JSON. Verified: the server refuses to start with the placeholder; a foreign origin's preflight is refused, localhost:5173's allowed. 5 new tests.
+
+### Cycle 53 — password guessing limited *(backend `99588e3`, security)*
+- Five wrong passwords for one email in 15 minutes, or thirty from one address, answer 429 with `Retry-After` and "Too many sign-in attempts. Try again in N minutes."; success clears the email's count; unknown emails pay one hash check so timing does not reveal accounts. In-memory per process (documented). Verified with curl (5×401 then 429) and on the sign-in page. 6 new tests.
+
+### Cycle 54 — deployment *(backend `4e3058c`, frontend `363e768`)*
+- Backend `Dockerfile` (uv from the lock, non-root, health check, one worker with proxy headers), `.dockerignore`, `docker-compose.prod.yml` (pgvector DB not published, API, website, Caddy with automatic HTTPS, every secret required), `deploy/Caddyfile`, `.env.production.example`, and `DEPLOYMENT.md` (external prerequisites, first deployment, updates, backups and restore, monitoring, known limits, pre-launch checklist). Website image now requires `VITE_API_URL` at build time and runs as non-root; `.env` kept out of the build context.
+- Verified: `docker build --check` on both, `docker compose config`, `caddy validate`; the website image was built and served `/login` (200) as user `node`. **Not verified:** building the API image (several GB of CUDA/Torch wheels; C: drive has 27 GB free) and a real HTTPS deployment (needs a server and DNS).
+
+### Cycle 55 — sessions in use are renewed *(backend `8cd30c6`, frontend `97f34cc`)*
+- Tokens lasted 60 minutes with no renewal: a teacher who signed in and recorded a long class got 401 on upload, was signed out and lost the recording. `POST /auth/refresh` exchanges a valid token (same password stamp; tokens carry `auth_time`; renewal stops after `SESSION_MAX_HOURS`, default 12). The website renews when under 20 minutes remain (every 4 minutes and on returning to the tab). Other tabs used to reload on any token change, which would have discarded a recording in progress; a renewal for the same account is now ignored there.
+- Verified in the browser with an 8-minute token: renewed to 60 minutes on page load, one request, the other tab not reloaded. 4 backend + 3 frontend tests.
+
+### Cycle 56 — teaching plans follow the printed hours *(backend `eea52fb`, AI quality)*
+- Real syllabus (NoSQL Databases, 2 pages, 8 modules, 45 printed hours, 96 topics; extraction took 55 s and every module's hours matched the PDF) planned with the real AI for 50-minute classes, 3 a week:
+  - the model's plan was discarded because its final revision listed all 96 topics (limit 60) → revision/assessment sessions may now cover the whole course;
+  - the model then grouped 45 hours into 26 sessions (its own note admitted it) → each model lecture group is split into as many consecutive classes as its printed minutes need, keeping its grouping, order and objectives, and the plan says how many were split;
+  - the syllabus-order fallback packed greedily (79 lecture classes, "needs about 87 sessions") → each run of topics gets exactly the sessions its minutes need.
+- Live after the fix: an AI plan of 55 classes inside a 61-class term. 4 new tests. This also explains the old demo note "45 sessions' worth in 32".
+
+### Cycle 57 — teaching PDF fixes *(backend `868640f`)*
+- The real AI lesson for class 5 (CAP, ACID & BASE; 11 pages, 2.4 min) printed its Python example with no indentation (Paragraph collapses whitespace) and printed non-breaking hyphens as black boxes ("two■phase"). Code now renders preformatted with long lines wrapped under their own indent (an infinite loop in the first wrap attempt was caught by the test run); both PDF renderers map characters the built-in fonts cannot draw. Re-rendered the real lesson: indentation correct, no boxes. 3 new tests.
+
+### Cycle 58 — slide fixes *(backend `c7d0bc0`)*
+- The real AI deck for the same class (14 slides, 3.9 min) was rendered through PowerPoint. Content is accurate and varied (roadmap, diagrams, table, comparison, misconception, case study, questions). Two layout defects: points on a crowded concept slide ran under the takeaway bar, cut mid-sentence; five-step flows broke labels mid-word ("Replicati / on"). Points that do not fit now go to the speaker notes; layered diagrams turn top to bottom when a word would not fit. Re-rendered: both slides clean. 2 new tests (the overflow test fails without the fix).
