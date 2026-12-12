@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "change_me")
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    # An open page renews its token while in use, so a teacher recording a long
+    # class is not signed out mid-upload. Renewals stop this long after the
+    # password was last typed.
+    SESSION_MAX_HOURS: int = Field(default=12, ge=1, le=24 * 30)
 
     model_config = SettingsConfigDict(
         env_file=".env",

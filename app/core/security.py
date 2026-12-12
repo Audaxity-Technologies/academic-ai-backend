@@ -34,16 +34,21 @@ def password_stamp(stored_hash: str) -> str:
                     hashlib.sha256).hexdigest()[:16]
 
 
-def create_access_token(subject: str, stored_hash: str | None = None) -> str:
-    """Create a JWT access token, stamped with the password it was issued under."""
+def create_access_token(subject: str, stored_hash: str | None = None,
+                        auth_time: int | None = None) -> str:
+    """Create a JWT access token, stamped with the password it was issued under.
 
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
-    )
+    `auth_time` is when the person last typed their password (seconds since the
+    epoch). A renewed token keeps the original one, which caps how long renewals
+    can extend a session (`SESSION_MAX_HOURS`).
+    """
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
     payload = {
         "sub": subject,
         "exp": expire,
+        "auth_time": auth_time if auth_time is not None else int(now.timestamp()),
     }
     if stored_hash:
         payload["pwd"] = password_stamp(stored_hash)
