@@ -2,6 +2,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
 from app.database.dependencies.auth import get_current_user
@@ -21,6 +22,7 @@ from app.schemas.institution import (
     PaginatedInstitutionsResponse,
 )
 from app.services.institution_service import InstitutionService
+from app.services.password_reset import admin_reset_link
 from app.api.v1.institutions.academic_structure_router import router as academic_structure_router
 from app.api.v1.institutions.academic_link_router import router as academic_link_router
 from app.api.v1.institutions.delivery_router import router as delivery_router
@@ -145,3 +147,25 @@ def update_institution_settings(
     """Update configurable settings (hierarchy terminology, timezone, branding, feature flags)."""
     service = InstitutionService(db)
     return service.update_settings(context.institution_id, data)
+
+
+class ResetLinkRequest(BaseModel):
+    email: EmailStr
+
+
+@router.post("/{institution_id}/password-reset-links",
+             summary="Issue a password reset link for a member")
+def issue_password_reset_link(
+    institution_id: UUID,
+    body: ResetLinkRequest,
+    context: TenantContext = Depends(
+        require_institution_permission("institution.members.reset_password")),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """A one-time link that lets a member who is locked out choose a new password.
+
+    For owners and administrators, who pass the link on in person or through a
+    channel they trust. It works for plain members of this institution only.
+    """
+    return admin_reset_link(db, context.institution_id, current_user, body.email)

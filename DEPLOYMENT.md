@@ -14,7 +14,8 @@ These need someone with access to accounts, billing or DNS. None of them can be 
 | 4 | **An AI provider with enough paid capacity**: a Groq key (GPT-OSS 120B, the content-generation baseline) on a paid tier, and optionally a Gemini key as a fallback | On free tiers the daily token budget runs out during normal use. Every AI feature (notes, syllabus extraction, plans, materials, tutor) then fails with an "AI unavailable" message. This is the most likely cause of a bad first week. |
 | 5 | Off-server backup storage, for example an S3 bucket or another machine | For database and file backups (see below). |
 | 6 | An error-monitoring or log service, if wanted (Sentry, Better Stack…) | Not wired in yet. Today logs go to `docker compose logs`. |
-| 7 | A privacy policy and data-processing agreement for institutions | Lecture recordings and student questions are personal data, and transcripts are sent to the AI provider. |
+| 7 | **An email-sending service** that speaks SMTP (SendGrid, Amazon SES, Postmark, Mailgun, Google Workspace, a university relay), with the sending domain verified | "Forgot your password?" emails a reset link. Without it, people who forget their password need a link from their institution's owner or administrator, and independent teachers and students have no way back in. |
+| 8 | A privacy policy and data-processing agreement for institutions | Lecture recordings and student questions are personal data, and transcripts are sent to the AI provider. |
 
 ## First deployment
 
@@ -58,9 +59,22 @@ The API stops at start-up, with a message in the logs, if:
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | 60 | Lifetime of a sign-in token. The website renews it while it is open. |
 | `SESSION_MAX_HOURS` | 12 | Renewals stop this long after the password was typed; then the person signs in again. |
 | `AI_REQUESTS_PER_WINDOW` / `AI_WINDOW_MINUTES` | 40 / 10 | Per-person allowance on AI requests (tutor, flashcards, practice exams, voice). Beyond it the API answers 429. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | empty, 587, empty, empty, empty, `starttls` | Outgoing email for password reset links. `SMTP_SECURITY` is `starttls` (port 587), `ssl` (port 465) or `none` (a local relay only). Email is off while `SMTP_HOST` or `SMTP_FROM` is empty. |
+| `RESET_LINK_MINUTES` / `ADMIN_RESET_LINK_HOURS` | 60 / 72 | How long an emailed reset link lasts, and one an institution administrator issues. Every link works once. |
 | `LOG_LEVEL` | INFO | Every log line carries the request id; an unexpected error tells the user a reference that matches it. |
 
 Sign-in attempts are limited to 5 wrong passwords per email, or 30 per address, in 15 minutes.
+
+`PUBLIC_APP_URL` (the website's address, used in reset links) is set from `SITE_DOMAIN` by the compose file.
+
+## Password recovery
+
+There are two ways back into an account:
+
+- **By email.** "Forgot your password?" on the sign-in page emails a link that works once and lasts 60 minutes. It needs the SMTP settings above. Requests are limited to 3 per email and 20 per address in 15 minutes, and the answer never says whether an address has an account.
+- **From an institution.** An owner or administrator opens Teaching delivery, enters a member's email under "Reset a member's password", and passes the link on in person or through a channel they trust. It lasts 72 hours and works once. It works only for plain members: an owner or administrator of any institution resets by email, so that an administrator in one institution cannot take over an account that runs another. Each issued link is logged with who issued it and for whom.
+
+Setting a new password signs the account out everywhere and makes every earlier reset link stop working.
 
 ## Updating
 
@@ -100,7 +114,6 @@ To restore, stop the API, run `pg_restore --clean --if-exists -d audaxity` into 
 
 ## Known limits (before scaling past one server)
 
-- **No password recovery yet.** A person who forgets their password cannot reset it. Email reset needs an email provider (SMTP or a service such as SendGrid).
 - **One API process.** Lecture processing runs as in-process background tasks, and the sign-in and AI-request limits count in memory. Running several API processes would need a job queue (for example Redis with RQ or Celery) and a shared store for the limiter.
 - **Files on local volumes.** Running several servers needs object storage (S3-compatible) instead.
 - **No error tracking** is wired in.
@@ -113,6 +126,7 @@ To restore, stop the API, run `pg_restore --clean --if-exists -d audaxity` into 
 - [ ] DNS for both names points at the server
 - [ ] `.env.production` filled, secrets generated freshly, file readable only by the deploy user
 - [ ] Paid AI provider capacity confirmed (Groq paid tier, optionally Gemini)
+- [ ] SMTP settings filled; "Forgot your password?" tested with a real inbox (check the spam folder too)
 - [ ] `alembic upgrade head` applied
 - [ ] `https://api…/api/v1/health/` healthy, `https://app…` loads with a valid certificate
 - [ ] One full teacher journey and one student journey done on the live site

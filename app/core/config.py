@@ -97,6 +97,23 @@ class Settings(BaseSettings):
     AI_REQUESTS_PER_WINDOW: int = Field(default=40, ge=1, le=10000)
     AI_WINDOW_MINUTES: int = Field(default=10, ge=1, le=24 * 60)
 
+    # Password recovery (app/services/password_reset.py). Links point at the
+    # website, so this is its public address, without a trailing slash.
+    PUBLIC_APP_URL: str = "http://localhost:5173"
+    # A link someone asks for by email lasts this long; one an institution
+    # administrator issues lasts longer, since it is passed on by hand.
+    RESET_LINK_MINUTES: int = Field(default=60, ge=5, le=24 * 60)
+    ADMIN_RESET_LINK_HOURS: int = Field(default=72, ge=1, le=24 * 14)
+    # Outgoing email. With SMTP_HOST empty no email is sent and "Forgot your
+    # password?" tells people to ask their institution administrator.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")
+    SMTP_FROM: str = ""
+    # starttls (port 587), ssl (port 465) or none (a local relay only).
+    SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "starttls"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

@@ -29,6 +29,13 @@ services:
       DATABASE_URL: postgresql://audaxity:${POSTGRES_PASSWORD}@db:5432/audaxity
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
       CORS_ORIGINS: https://${SITE_DOMAIN:?set SITE_DOMAIN}
+      PUBLIC_APP_URL: https://${SITE_DOMAIN}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FORWARDED_ALLOW_IPS: "*"
