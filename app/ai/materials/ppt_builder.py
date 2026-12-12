@@ -140,12 +140,36 @@ def _body(has_message: bool) -> tuple[int, int]:
     return d.BODY_TOP, int(height)
 
 
+def _fitting_items(slide, items: list[str], width: int, height: int, min_pt: float):
+    """The points that fit the box at the smallest readable size; the rest go to notes.
+
+    A list that does not fit even at the minimum size used to be drawn anyway and
+    ran under the takeaway bar, cutting a point off mid-sentence. The points that
+    fit stay on the slide, and the rest are added to the speaker notes, so nothing
+    the teacher needs is lost.
+    """
+    usable = height / 12700
+    kept = list(items)
+    while len(kept) > 1 and d.text_height(kept, min_pt, width,
+                                          spacing_pt=min_pt * 0.6) > usable:
+        kept.pop()
+    dropped = items[len(kept):]
+    if dropped:
+        notes = slide.notes_slide.notes_text_frame
+        extra = "Also make these points (no room on the slide):\n" + "\n".join(
+            f"- {item}" for item in dropped)
+        notes.text = f"{notes.text}\n\n{extra}" if notes.text else extra
+    return kept
+
+
 def _bullets(slide, items, left, top, width, height, *, tone=d.ACCENT, max_pt=24,
              min_pt=d.MIN_READ_PT, marker="dot", color=d.INK):
     """A list with real markers: dots, numbers or checks. Returns the size used."""
     if not items:
         return max_pt
     indent_ratio = 1.6
+    items = _fitting_items(slide, list(items), int(width - Pt(min_pt * indent_ratio)),
+                           int(height), min_pt)
     size = d.fit_size(list(items), int(width - Pt(max_pt * indent_ratio)), int(height),
                       max_pt, min_pt, spacing_ratio=0.6)
     _, frame = d.textbox(slide, left, top, width, height)

@@ -470,3 +470,46 @@ def test_planner_assembles_a_valid_plan_from_a_stub_model(monkeypatch):
     assert sum(s.minutes for s in result.slides) == 60
     assert [s.id for s in result.slides] == list(range(1, len(result.slides) + 1))
     assert meta["prompt_version"] == "deck-2"
+
+
+# ---- found on a real generated deck (CAP theorem, NoSQL course) -------------------
+
+def test_a_five_step_flow_in_a_half_slide_keeps_whole_words():
+    """Left to right, five steps left each node an inch wide: 'Replicati / on'."""
+    spec = DiagramSpec(kind="flowchart", nodes=[
+        {"id": "a", "label": "Client Write"}, {"id": "b", "label": "Fast Acknowledgment"},
+        {"id": "c", "label": "Soft State Window"}, {"id": "d", "label": "Async Replication"},
+        {"id": "e", "label": "Eventual Consistency"}],
+        edges=[{"source": s, "target": t} for s, t in zip("abcd", "bcde")])
+    width, height = d.span_w(7) - Inches(0.45), Inches(3.6)
+    placed = diagrams._readable_layered(spec, 0, 0, width, height)
+    assert diagrams._words_fit(spec, placed)
+
+
+def test_points_that_cannot_fit_move_to_the_speaker_notes(tmp_path):
+    """A list too long for the space ran under the takeaway bar, cut mid-sentence."""
+    long_points = [f"Point {k}: every distributed data store must weigh this trade-off carefully"
+                   for k in range(5)]
+    base = _every_layout_plan()
+    crowded = PlanSlide(**_slide(
+        id=5, layout="concept", topic=1,
+        heading="The CAP theorem limits distributed systems",
+        definition="The CAP theorem states that any distributed data store can "
+                   "simultaneously provide at most two of three guarantees: "
+                   "Consistency, Availability, and Partition Tolerance, chosen "
+                   "whenever the network splits.",
+        points=long_points,
+        message="A distributed store guarantees at most two of the three.",
+        diagram={"kind": "flowchart",
+                 "nodes": [{"id": "a", "label": "CAP"}, {"id": "b", "label": "CP"}],
+                 "edges": [{"source": "a", "target": "b"}]}))
+    index = next(k for k, item in enumerate(base.slides) if item.id == 5)
+    plan = base.model_copy(update={"slides": base.slides[:index] + [crowded]
+                                   + base.slides[index + 1:]})
+    path = build_deck(plan, tmp_path / "deck.pptx")
+    slide = Presentation(str(path)).slides[index]
+    shown = " ".join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame)
+    notes = slide.notes_slide.notes_text_frame.text
+    assert "Point 0" in shown
+    assert "Point 4" not in shown
+    assert "Point 4" in notes and "no room on the slide" in notes

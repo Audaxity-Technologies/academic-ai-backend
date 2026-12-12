@@ -623,6 +623,45 @@ def _bus(slide, spec, left, top, width, height, colours):
 
 # ---- entry point --------------------------------------------------------------------
 
+def _shrink(node) -> float:
+    if node.shape == "decision":
+        return 0.62
+    if node.shape in ("cloud", "data", "actor", "database", "document"):
+        return 0.78
+    return 0.9
+
+
+def _words_fit(spec: DiagramSpec, placed: dict[str, tuple]) -> bool:
+    """Whether every label's longest word fits its node on one line at the minimum size.
+
+    When it does not, the renderer breaks the word in the middle ("Replicati / on").
+    Labels are bold, which runs about 10% wider than the regular width estimate.
+    """
+    for node in spec.nodes:
+        width = placed[node.id][2] * _shrink(node) / 12700
+        longest = max((len(word) for word in node.label.split()), default=1)
+        if longest * LABEL_MIN * d.CHAR_W[d.FONT] * 1.1 > width:
+            return False
+    return True
+
+
+def _readable_layered(spec: DiagramSpec, left, top, width, height) -> dict[str, tuple]:
+    """A layered layout whose labels fit, turning the flow if it must.
+
+    Five steps left to right in a half-slide frame leave each node about an inch
+    wide, too narrow for "Acknowledgment" or "Consistency" at the minimum label
+    size. Running the same flow top to bottom gives every node the full width.
+    """
+    placed = layered(spec, left, top, width, height)
+    if _words_fit(spec, placed):
+        return placed
+    for direction in ("TB", "LR"):
+        other = layered(spec, left, top, width, height, direction=direction)
+        if _words_fit(spec, other):
+            return other
+    return placed
+
+
 def draw_diagram(slide, spec: DiagramSpec, left, top, width, height) -> dict[str, Box]:
     """Lay out and draw `spec` inside the given frame. Returns the node boxes."""
     groups = _groups(spec)
@@ -649,7 +688,7 @@ def draw_diagram(slide, spec: DiagramSpec, left, top, width, height) -> dict[str
     elif kind == "tree":
         placed = layered(spec, left, top, width, height, direction="TB")
     elif kind in ("flowchart", "process", "block"):
-        placed = layered(spec, left, top, width, height)
+        placed = _readable_layered(spec, left, top, width, height)
     else:  # architecture, concept_map, network tree/unspecified
-        placed = layered(spec, left, top, width, height)
+        placed = _readable_layered(spec, left, top, width, height)
     return _draw_graph(slide, spec, placed, colours, frame=(top, top + height))
