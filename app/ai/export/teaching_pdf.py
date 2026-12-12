@@ -33,9 +33,10 @@ from reportlab.platypus import (
     Spacer,
     Table,
     TableStyle,
+    XPreformatted,
 )
 
-from app.ai.export.text import escape_note_text
+from app.ai.export.text import escape_note_text, pdf_safe
 
 NAVY = colors.HexColor("#013057")
 SLATE = colors.HexColor("#52606D")
@@ -74,6 +75,45 @@ def _styles() -> dict:
                                leading=13.5, leftIndent=8, textColor=WARN,
                                backColor=WARN_WASH, borderPadding=6, spaceAfter=8),
     }
+
+
+# Characters of 8.5 pt Courier that fit the code block's width on A4.
+CODE_LINE_CHARS = 88
+
+
+def wrap_code(text: str, width: int = CODE_LINE_CHARS) -> str:
+    """Break over-long code lines by hand, keeping every line's indentation.
+
+    Code used to go through a Paragraph, which collapses whitespace: a Python
+    example printed with no indentation at all, which is wrong code. A
+    preformatted block keeps it but does not wrap, so a long line is split here
+    and its continuation indented four spaces further than the line it belongs to.
+    """
+    lines = []
+    for line in text.expandtabs(4).splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        # Continuations never start past half the width, so every pass makes room.
+        continuation = " " * min(indent + 4, width // 2)
+        while len(line) > width:
+            # Only spaces inside the text count, never the line's own indentation:
+            # breaking there removed nothing and looped forever.
+            lead = len(line) - len(line.lstrip(" "))
+            cut = line.rfind(" ", lead + 1, width)
+            if cut <= lead:
+                cut = width
+                # Never split an escaped character such as "&lt;".
+                entity = line.rfind("&", max(lead + 1, cut - 6), cut)
+                if entity > lead and ";" not in line[entity:cut]:
+                    cut = entity
+            lines.append(line[:cut].rstrip())
+            line = continuation + line[cut:].lstrip()
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _code_block(text: str, style) -> XPreformatted:
+    """Code or program output, exactly as written. `text` is already escaped."""
+    return XPreformatted(wrap_code(text), style)
 
 
 def _bullets(story, items, style, prefix="• "):
@@ -141,7 +181,7 @@ def _page_footer(canvas, doc, footer: str):
 def render_teaching_pdf(document: dict, destination: str | Path,
                         footer: str = "") -> Path:
     """Write the teaching document to `destination` and return the path."""
-    document = escape_note_text(document)
+    document = escape_note_text(pdf_safe(document))
     path = Path(destination)
     path.parent.mkdir(parents=True, exist_ok=True)
     s = _styles()
@@ -226,12 +266,10 @@ def render_teaching_pdf(document: dict, destination: str | Path,
             if example.get("walkthrough"):
                 block.append(Paragraph(example["walkthrough"], s["body"]))
             if example.get("code"):
-                block.append(Paragraph(
-                    example["code"].replace("\n", "<br/>"), s["mono"]))
+                block.append(_code_block(example["code"], s["mono"]))
             if example.get("output"):
                 block.append(Paragraph("Output", s["h3"]))
-                block.append(Paragraph(
-                    example["output"].replace("\n", "<br/>"), s["mono"]))
+                block.append(_code_block(example["output"], s["mono"]))
             story.append(KeepTogether(block))
         if topic.get("misconceptions"):
             story.append(Paragraph("Common misconceptions", s["h3"]))

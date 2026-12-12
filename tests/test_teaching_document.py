@@ -240,3 +240,41 @@ def test_a_document_with_only_topics_still_renders(tmp_path):
     assert pages >= 1
     assert "Teaching content" in text
     assert "End-of-class assessment" not in text
+
+
+def test_code_keeps_its_indentation_in_the_pdf(tmp_path):
+    """A Python example used to print with every line flush left: wrong code."""
+    code = ("class Node:\n    def __init__(self, name):\n        self.name = name\n\n"
+            "def read(node, active):\n    if active and node.value < 3:\n"
+            "        raise RuntimeError(f\"{node.name}: cannot verify the latest write "
+            "because the network is partitioned right now\")\n    return node.value")
+    document = _document(topics=[_explanation(
+        "Partitions", body="Explanation. " * 30,
+        examples=[{"description": "CP or AP", "walkthrough": "Run it.",
+                   "code": code, "output": "ok"}])])
+    path = render_teaching_pdf(document, tmp_path / "code.pdf")
+    _, text = _text(path)
+    assert "\n    def __init__(self, name):" in text
+    assert "\n        self.name = name" in text
+    assert "node.value < 3" in text
+    # The over-long raise line is wrapped, and its continuation is indented further.
+    assert "\n            because" in text or "\n            network" in text \
+        or "\n            right" in text
+
+
+def test_long_code_lines_are_wrapped_without_splitting_escapes():
+    from app.ai.export.teaching_pdf import wrap_code
+    wrapped = wrap_code("    x = '" + "a" * 120 + "&lt;b'")
+    lines = wrapped.split("\n")
+    assert all(len(line) <= 88 for line in lines)
+    assert all(line.startswith("    ") for line in lines)
+    assert "&lt;" in wrapped
+
+
+def test_typographic_characters_print_instead_of_black_boxes(tmp_path):
+    document = _document(topics=[_explanation(
+        "Logging", body="Two‑phase commit and write‑ahead logging, x ≤ y. " * 12)])
+    path = render_teaching_pdf(document, tmp_path / "glyphs.pdf")
+    _, text = _text(path)
+    assert "Two-phase commit and write-ahead logging, x <= y." in text
+    assert "‑" not in text
