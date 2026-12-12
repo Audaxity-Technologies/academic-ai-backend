@@ -51,3 +51,9 @@ Cycles 45–50 are on `main`: retry for failed lectures (`POST /lectures/{id}/re
 - **Heads:** backend `f8a2400` plus the docs commit for these files; frontend `3f28954`. Both pushed to the branch and `main`.
 - **Waiting on the user:** password recovery approach; whether to run `pip-audit` (blocked by the permission guard).
 - **Next recommended action:** implement password recovery once decided; then enrolment privacy (invite-and-accept) and account deletion, both of which need a product decision first; then build and run the API image on a machine with disk space.
+
+## Update 2026-12-12 — cycle 65, password recovery
+- **Done:** emailed reset links and administrator-issued links (`app/services/password_reset.py`, `email_sender.py`, `/forgot-password`, `/reset-password`, panel on Teaching delivery). See the log, cycle 65. Heads: backend `3cf25d0` plus docs, frontend `0fdd6f7`.
+- **Testing email locally:** start a local SMTP sink (`scratchpad/mailsink.py`, port 2525) and run the API with `SMTP_HOST=127.0.0.1 SMTP_PORT=2525 SMTP_SECURITY=none SMTP_FROM=...`. The API's email check refuses reserved domains such as `.test`: use example.com for throwaway accounts. Do not reset demo accounts' passwords; use the throwaway database.
+- **Waiting on the user:** whether to run `pip-audit`; an SMTP provider for production.
+- **Next recommended action:** enrolment privacy (invite-and-accept) and account deletion/retention, which need product decisions; then build the API image on a machine with disk space.

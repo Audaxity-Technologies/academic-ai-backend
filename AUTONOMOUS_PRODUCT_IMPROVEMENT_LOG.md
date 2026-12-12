@@ -408,7 +408,15 @@ Brief: take Audaxity to production readiness across every dimension (security, d
 
 ## Production-readiness status (2026-12-12)
 **Not yet production-ready.** Remaining blockers and gaps, in order:
-1. **Password recovery** does not exist (decision asked: email reset needs a provider, admin reset links need none).
+1. ~~Password recovery~~ done in cycle 65 (both email and administrator links, as the user chose). Email needs an SMTP provider configured at deployment.
 2. **External prerequisites** in `DEPLOYMENT.md`: a server, DNS, a paid AI tier (Gemini returned 503/504 several times today under normal load), backups copied off the server, a privacy policy and institution agreement.
 3. **Not verified here:** building the API image (disk space), a real HTTPS deployment, a real microphone in a browser, Python dependency audit.
 4. Medium: enrolment by email in independent courses reveals names (needs invite-and-accept, a product change); no account deletion or retention policy; no error-tracking service; single API process.
+
+### Cycle 65 — password recovery *(backend `3cf25d0`, frontend `0fdd6f7`, user decision: "Both: email and admin")*
+- **Problem:** a person who forgot their password had no way back in.
+- **Fix:** "Forgot your password?" emails a one-time link (60 min) over SMTP. The response and its timing are the same whether or not the address has an account, and requests are limited (3 per email, 20 per address in 15 min). Without SMTP it answers 503 and points to the administrator. Owners and administrators can issue a one-time 72-hour link for a plain member from Teaching delivery. No link is issued for anyone who owns or administers any institution, to prevent cross-institution takeover. Links are signed tokens with a purpose-derived key carrying the password stamp: they are single-use, never valid as sign-in tokens, and need no migration. The token travels in the URL fragment; setting the password signs in and ends other sessions.
+- **Verified:** 13 new tests, including a real SMTP round trip against a local sink, a failing mail server that is logged without leaking the token, tampered and expired links, a sign-in token used as a link and the reverse, and the admin permission and target rules. In the browser on a throwaway database with a local mail sink, the email arrived, the link opened and showed the account, and the token was removed from the address bar. A mismatched confirmation was refused; saving signed in to the student home. Reuse of the link was refused, the old password got 401 and the new one 200. As owner, the self-reset was refused and a member's link was issued and validated. Bug found and fixed during the check: React's double effect run consumed the token, so the page claimed the link was missing (token now kept in a ref).
+- **Demo:** API restarted; with no SMTP configured it gives the "ask your administrator" answer. Throwaway database dropped and test servers stopped.
+- **Tests:** backend 622 passed, 9 skipped, 1 deselected; frontend 27 passed, tsc clean, build OK.
+- **Note:** dev servers on ports 5174, 5175 and 5176 (started 11–12 Dec, not by this cycle) are still running; left alone.
