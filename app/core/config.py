@@ -2,8 +2,11 @@ from functools import lru_cache
 from typing import Literal
 from pathlib import Path
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import json
+from typing import Annotated
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -20,7 +23,21 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./test.db")
 
-    CORS_ORIGINS: list[str] = ["*", "http://localhost:5173", "http://127.0.0.1:5173"]
+    # The browser origins allowed to call the API. Set CORS_ORIGINS in production to
+    # the website's own address, comma-separated or as a JSON list. "*" is refused:
+    # it would let any website call the API from a signed-in teacher's browser.
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = [
+        "http://localhost:5173", "http://127.0.0.1:5173"]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_origins(cls, value):
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [item.strip().rstrip("/") for item in text.split(",") if item.strip()]
+        return value
 
     # How a PDF syllabus is turned into text.
     #
@@ -79,6 +96,27 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+# Placeholders that have appeared in this project's examples. A server signing
+# tokens with any of them lets anyone who has read the code forge a sign-in.
+KNOWN_PLACEHOLDER_SECRETS = {"change_me", "changeme", "secret", "your-secret-key"}
+MIN_SECRET_LENGTH = 32
+
+
+def unsafe_settings(config: "Settings") -> list[str]:
+    """Settings that make a running server unsafe, as sentences for the start-up log."""
+    problems = []
+    secret = config.JWT_SECRET_KEY or ""
+    if secret.strip().lower() in KNOWN_PLACEHOLDER_SECRETS or len(secret) < MIN_SECRET_LENGTH:
+        problems.append(
+            "JWT_SECRET_KEY is missing, a placeholder, or shorter than "
+            f"{MIN_SECRET_LENGTH} characters. Set it to a long random value, for example "
+            "the output of: python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+    if "*" in config.CORS_ORIGINS:
+        problems.append(
+            "CORS_ORIGINS contains \"*\". List the website's own address instead.")
+    return problems
+
 
 @lru_cache
 def get_settings() -> Settings:

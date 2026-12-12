@@ -10,6 +10,21 @@ from app.middleware.cors import setup_cors
 logger = logging.getLogger(__name__)
 
 
+def refuse_unsafe_start() -> None:
+    """Stop the server from starting with settings that would make it unsafe.
+
+    The signing secret used to fall back to a placeholder when JWT_SECRET_KEY was not
+    set, so a server deployed without it would accept tokens anyone could forge.
+    """
+    from app.core.config import settings, unsafe_settings
+
+    problems = unsafe_settings(settings)
+    if problems:
+        for problem in problems:
+            logger.critical(problem)
+        raise RuntimeError("Unsafe configuration: " + " ".join(problems))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Warm the embedding model in the background as the server starts.
@@ -29,6 +44,7 @@ async def lifespan(_: FastAPI):
     """
     import os
 
+    refuse_unsafe_start()
     if os.getenv("AUDAXITY_SKIP_MODEL_WARMUP") == "1":
         logger.info("Skipping embedding model warm-up (AUDAXITY_SKIP_MODEL_WARMUP=1)")
     else:
