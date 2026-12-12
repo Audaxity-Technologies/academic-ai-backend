@@ -1,6 +1,9 @@
 import json
 import math
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.models.lecture import Lecture
 
 from app.ai.llm.llm_client import llm_client
 from app.rag.indexer import ensure_course_index
@@ -124,6 +127,8 @@ Type: {chunk.source_type}
             }
         )
 
+    _name_the_lectures(db, sources)
+
     context = "\n".join(context_parts)
 
     prompt = ANSWER_PROMPT.format(
@@ -190,3 +195,34 @@ Type: {chunk.source_type}
         "confidence": confidence,
         "sources": selected_sources,
     }
+
+
+def _name_the_lectures(db: Session, sources: list[dict]) -> None:
+    """Fill each source's `lecture_title` from the lecture it came from.
+
+    A citation carried the lecture's id and nothing a reader could recognise, so
+    an answer said "see sources 1 and 3" and the student had no way to tell which
+    class those were - the one thing a citation exists to do. The chunk's stored
+    metadata holds a title too, but it is written at index time and goes stale the
+    moment a lecture is renamed, so the lecture itself is asked.
+
+    One query for the whole answer, and a failure here never costs the student
+    their answer: an unnamed citation is worse than a named one and far better
+    than none.
+    """
+    ids = {source["lecture_id"] for source in sources if source.get("lecture_id")}
+    if not ids:
+        return
+    try:
+        titles = {
+            str(row.id): row.title
+            for row in db.execute(
+                select(Lecture.id, Lecture.title).where(Lecture.id.in_(ids))
+            )
+        }
+    except Exception:
+        return
+    for source in sources:
+        lecture_id = source.get("lecture_id")
+        if lecture_id:
+            source["lecture_title"] = titles.get(lecture_id)

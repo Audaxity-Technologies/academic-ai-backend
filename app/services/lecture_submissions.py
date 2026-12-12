@@ -5,14 +5,14 @@ submission while the first was still running, used to start a second identical r
 and produce a duplicate lecture with duplicate notes.
 
 Two checks:
-* in flight: the same content for the same course is already being processed
-  (kept in this process; a multi-worker deployment would need a shared lock).
-  Processing now runs in the background, so the request takes the claim with
-  `hold` and the background run gives it back with `release` when it ends;
+* in flight: the same content for the same course is already being processed.
+  The claim lives in `app.core.shared_state` — this process without `REDIS_URL`,
+  Redis with it — so it holds across several API workers rather than only within
+  one. Processing runs in the background, so the request takes the claim with
+  `hold` and the run gives it back with `release` when it ends;
 * already saved: the same transcript text is already a lecture in the course.
 """
 import hashlib
-import threading
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -24,8 +24,13 @@ from app.core.constants import LectureStatus
 from app.models.lecture import Lecture
 from app.models.transcript import Transcript
 
-_in_flight: set[tuple[str, str]] = set()
-_lock = threading.Lock()
+from app.core import shared_state
+
+# Longer than any legitimate run — an hour's lecture takes about 100 seconds —
+# so a claim is never released under a run that is still going. It exists only
+# so that a process killed mid-lecture does not refuse that lecture forever:
+# with the claim in Redis it would outlive the process that took it.
+CLAIM_SECONDS = 3 * 60 * 60
 
 IN_FLIGHT_DETAIL = (
     "This lecture is already being processed. It will appear in the lecture "
@@ -42,17 +47,18 @@ def fingerprint(content: bytes | str) -> str:
 def hold(course_id: UUID, digest: str) -> tuple[str, str]:
     """Claim the (course, content) pair, or 409 if it is already being processed."""
     key = (str(course_id), digest)
-    with _lock:
-        if key in _in_flight:
-            raise HTTPException(status_code=409, detail=IN_FLIGHT_DETAIL)
-        _in_flight.add(key)
+    if not shared_state.claims.hold(_name(key), CLAIM_SECONDS):
+        raise HTTPException(status_code=409, detail=IN_FLIGHT_DETAIL)
     return key
 
 
 def release(key: tuple[str, str]) -> None:
     """Give a claim back. Safe to call twice."""
-    with _lock:
-        _in_flight.discard(key)
+    shared_state.claims.release(_name(key))
+
+
+def _name(key: tuple[str, str]) -> str:
+    return f"lecture:{key[0]}:{key[1]}"
 
 
 @contextmanager

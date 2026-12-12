@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.core import login_throttle as throttle_module
+from app.core.shared_state import MemoryWindows
 from app.core.login_throttle import LoginThrottle, MAX_FAILURES_PER_EMAIL, WINDOW_SECONDS
 from app.core.security import hash_password
 from app.schemas.auth import LoginRequest
@@ -21,7 +22,7 @@ class Clock:
 
 def test_an_email_is_locked_after_repeated_failures_and_unlocks_after_the_window():
     clock = Clock()
-    throttle = LoginThrottle(clock)
+    throttle = LoginThrottle(MemoryWindows(clock))
     for _ in range(MAX_FAILURES_PER_EMAIL):
         assert throttle.retry_after("A@x.org", "1.1.1.1") == 0
         throttle.failed("a@x.org", "1.1.1.1")
@@ -32,7 +33,7 @@ def test_an_email_is_locked_after_repeated_failures_and_unlocks_after_the_window
 
 
 def test_one_address_guessing_many_emails_is_limited():
-    throttle = LoginThrottle(Clock())
+    throttle = LoginThrottle(MemoryWindows(Clock()))
     for index in range(throttle_module.MAX_FAILURES_PER_ADDRESS):
         throttle.failed(f"user{index}@x.org", "9.9.9.9")
     assert throttle.retry_after("fresh@x.org", "9.9.9.9") > 0
@@ -40,7 +41,7 @@ def test_one_address_guessing_many_emails_is_limited():
 
 
 def test_success_clears_the_email_count():
-    throttle = LoginThrottle(Clock())
+    throttle = LoginThrottle(MemoryWindows(Clock()))
     for _ in range(MAX_FAILURES_PER_EMAIL - 1):
         throttle.failed("a@x.org", None)
     throttle.succeeded("a@x.org")
@@ -50,7 +51,7 @@ def test_success_clears_the_email_count():
 
 @pytest.fixture
 def service(monkeypatch):
-    monkeypatch.setattr(auth_service, "login_throttle", LoginThrottle(Clock()))
+    monkeypatch.setattr(auth_service, "login_throttle", LoginThrottle(MemoryWindows(Clock())))
     user = SimpleNamespace(id="u1", password_hash=hash_password("right-password-1"), is_active=True)
     instance = auth_service.AuthService(Mock())
     instance.user_repository = Mock()

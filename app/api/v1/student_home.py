@@ -12,12 +12,15 @@ from sqlalchemy.orm import Session
 
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
+from app.models.course import Course
 from app.models.user import User
 from app.schemas.student_experience import (
     AcademicContextInput, AcademicContextResponse, BookmarkCreate, BookmarkList,
     BookmarkResponse, CourseContextUpdate, CourseLecture, LibraryFacets,
     NoteLibraryResponse, PreferencesUpdate, StudentDashboard, StudentProfileResponse,
 )
+from app.schemas.course_invitation import InvitationForMe
+from app.services.course_invitation_service import CourseInvitationService
 from app.services.course_service import CourseService
 from app.services.academic_context_service import (
     attach_to_course, create_context, describe_context, list_contexts,
@@ -171,3 +174,54 @@ def lectures(course_id: UUID, db: Session = Depends(get_db),
     """Lectures of one course, saying for each whether its notes are readable yet."""
     CourseService(db).get_course_for_user(course_id, user)
     return course_lectures(db, user, course_id)
+
+
+@router.get("/invitations", response_model=list[InvitationForMe])
+def my_invitations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Courses that have invited this person and are waiting for an answer.
+
+    Matched on the signed-in person's own address, so an invitation written for
+    someone who had not signed up yet appears as soon as they do.
+    """
+    service = CourseInvitationService(db)
+    out = []
+    for invitation in service.waiting_for(current_user):
+        course = db.get(Course, invitation.course_id)
+        if course is None:
+            continue
+        inviter = db.get(User, invitation.invited_by_id)
+        out.append(InvitationForMe(
+            id=invitation.id,
+            course_id=course.id,
+            course_name=course.name,
+            course_code=getattr(course, "code", None),
+            invited_by=inviter.full_name if inviter else "A teacher",
+            created_at=invitation.created_at,
+            expires_at=invitation.expires_at,
+        ))
+    return out
+
+
+@router.post("/invitations/{invitation_id}/accept", status_code=200)
+def accept_invitation(
+    invitation_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Join the course this invitation is for."""
+    course = CourseInvitationService(db).accept(invitation_id, current_user)
+    return {"course_id": str(course.id), "course_name": course.name}
+
+
+@router.post("/invitations/{invitation_id}/decline", status_code=200)
+def decline_invitation(
+    invitation_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Refuse the invitation. The teacher sees that it was answered."""
+    invitation = CourseInvitationService(db).decline(invitation_id, current_user)
+    return {"status": invitation.status}

@@ -46,6 +46,17 @@ class ProfileUpdate(BaseModel):
     full_name: str = Field(min_length=1, max_length=255)
 
 
+class AccountDeletion(BaseModel):
+    """Deleting an account asks for the password again.
+
+    Not security theatre: a signed-in browser left open is the ordinary way an
+    account gets destroyed by someone who is not its owner, and this is the one
+    action in the product that cannot be undone.
+    """
+
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     new_password: str = Field(min_length=PASSWORD_MIN_LENGTH,

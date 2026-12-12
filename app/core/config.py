@@ -60,6 +60,43 @@ class Settings(BaseSettings):
     # conversion is an XML read rather than vision inference, so it is fast.
     SYLLABUS_PDF_EXTRACTION: Literal["native", "docling"] = "native"
 
+    # Where the parts of this system that several processes must agree about
+    # are kept: the sign-in limit, the per-person AI allowance, the guard against
+    # the same lecture being submitted twice, and the queue of lectures waiting
+    # to be turned into notes.
+    #
+    # Empty (the default) means single-process: all four live in this process's
+    # memory and lecture notes are made inside the API process, which is correct
+    # for a laptop and for one small server, and is what this project did before.
+    # It is also the reason the API cannot be run with more than one worker —
+    # two processes would each grant a full allowance, and each hold their own
+    # idea of what is in flight.
+    #
+    # Set it (redis://host:6379/0) and all four move to Redis, the API only
+    # enqueues lectures, and `scripts/worker.py` does the work. That is the
+    # configuration that scales past one process.
+    REDIS_URL: str = ""
+
+    # The connection pool, stated rather than defaulted. SQLAlchemy's default of
+    # 5 + 10 overflow is per process, so four API workers and a worker process
+    # would reach 75 connections against PostgreSQL's usual max of 100.
+    DB_POOL_SIZE: int = Field(default=10, ge=1, le=100)
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
+
+    # How long raw teaching media is kept after a lecture is finished.
+    #
+    # Once notes exist, the recording and the intermediate transcript have done
+    # their job. They are also the most sensitive thing this system stores — the
+    # unedited voices of a room that, in a school, is full of children — and
+    # keeping them forever is a liability with no corresponding use. Retry needs
+    # them, so only lectures that finished are ever purged; a failed lecture
+    # keeps its source until someone deals with it.
+    #
+    # 0 disables purging for that kind of file, for an institution whose own
+    # policy says to keep it.
+    RETENTION_RECORDING_DAYS: int = Field(default=90, ge=0, le=3650)
+    RETENTION_DEBUG_DAYS: int = Field(default=90, ge=0, le=3650)
+
     SYLLABUS_TOP_K: int = Field(default=10, ge=1, le=40)
     SYLLABUS_CHUNK_SIZE: int = Field(default=1800, ge=200, le=6000)
     # Carried between transcript windows so teaching that straddles a boundary is still verified.

@@ -23,10 +23,27 @@ services:
     restart: unless-stopped
     # No published port: only the API reaches the database.
 
+  # Shared sign-in limits, AI allowances, in-flight claims and the lecture queue.
+  # Without this service the API keeps all four in its own memory, which is
+  # correct for one API process and wrong for two.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # No published port: only the API and the worker reach it.
+
   api:
     build: .
     environment:
       DATABASE_URL: postgresql://audaxity:${POSTGRES_PASSWORD}@db:5432/audaxity
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
       CORS_ORIGINS: https://${SITE_DOMAIN:?set SITE_DOMAIN}
       PUBLIC_APP_URL: https://${SITE_DOMAIN}
@@ -48,9 +65,39 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
     # Reached only through the proxy. FORWARDED_ALLOW_IPS "*" is safe only because
     # this port is not published: nothing but the proxy can connect.
+
+  # Turning recordings into notes, away from the website.
+  #
+  # The same image as the API, running `scripts/worker.py` instead of uvicorn, and
+  # mounting the same file volumes because it is the process that reads the
+  # recording and writes the PDF. Scale it with `--scale worker=N`; it is the part
+  # that is CPU-bound, and the part worth putting on a bigger machine.
+  worker:
+    build: .
+    command: ["python", "scripts/worker.py"]
+    environment:
+      DATABASE_URL: postgresql://audaxity:${POSTGRES_PASSWORD}@db:5432/audaxity
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - uploads:/app/uploads
+      - outputs:/app/outputs
+      - debug_outputs:/app/debug_outputs
+      - syllabus_output:/app/syllabus_output
+      - model_cache:/app/.cache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
   web:
     build:
@@ -75,6 +122,7 @@ services:
 
 volumes:
   pgdata:
+  redisdata:
   uploads:
   outputs:
   debug_outputs:

@@ -13,6 +13,7 @@ from app.models.syllabus_unit import SyllabusUnit
 from app.models.syllabus_subtopic import SyllabusSubtopic
 from app.models.syllabus_topic_link import SyllabusTopicLink
 from app.models.conversation import ConversationThread, ConversationMessage
+from app.models.course_invitation import CourseInvitation
 
 from app.models.practice_exam import PracticeExam
 from app.models.question_paper import QuestionPaper
@@ -75,6 +76,7 @@ __all__ = [
     "Note",
     "SyllabusMapping",
     "RAGChunk",
+    "CourseInvitation",
     "ConversationThread",
     "ConversationMessage",
     "Institution",

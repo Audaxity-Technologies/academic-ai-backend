@@ -143,6 +143,18 @@ class CourseService:
         student_email: str,
         teacher: User,
     ) -> User:
+        """Put a student straight into a course, without asking them.
+
+        **No API route calls this any more.** Joining a course is an invitation
+        the student accepts (`CourseInvitationService`), both because being added
+        to a course is a relationship a person should enter rather than have done
+        to them, and because answering by email address let a caller discover
+        whether an address had an account and what its holder was called.
+
+        It survives as a seeding and test helper, where the consent question does
+        not arise because the data is invented. Do not reach for it from a route:
+        the response it returns is the leak.
+        """
         if teacher.role != UserRole.TEACHER:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.core import ai_allowance
 from app.core.ai_allowance import SlidingWindow
+from app.core.shared_state import MemoryWindows
 from app.database.dependencies.auth import get_current_user
 from app.main import app
 
@@ -20,7 +21,7 @@ class Clock:
 
 def test_the_window_allows_the_limit_then_waits():
     clock = Clock()
-    window = SlidingWindow(3, 600, clock)
+    window = SlidingWindow(3, 600, MemoryWindows(clock))
     assert [window.take("a") for _ in range(3)] == [0, 0, 0]
     assert window.take("a") == 600
     assert window.take("b") == 0

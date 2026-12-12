@@ -29,7 +29,11 @@ from app.ai.llm.llm_client import ai_failure_detail
 from app.ai.llm.notes import generate_notes_from_transcript
 from app.ai.pipeline.chunking import chunk_transcript
 from app.ai.pipeline.lecture_pipeline import process_lecture
-from app.core.constants import LectureSourceType, LectureStatus
+from app.core.constants import (
+    UNTITLED_LECTURE,
+    LectureSourceType,
+    LectureStatus,
+)
 from app.models.lecture import Lecture
 from app.models.syllabus import SyllabusTopic
 from app.models.teaching_plan import PlannedClassTopic
@@ -55,6 +59,60 @@ INTERRUPTED = (
     "Processing stopped before it finished, because the server restarted. "
     "Submit the lecture again."
 )
+TRANSCRIPT_UNUSABLE = (
+    "Nothing teachable could be found in this transcript, so there are no notes "
+    "to review. Check that the right text was pasted, then submit it again."
+)
+AUDIO_UNUSABLE = (
+    "The recording was transcribed, but nothing teachable could be found in it. "
+    "This usually means the audio was unclear, silent, or not a lecture. Listen "
+    "to the recording, then submit it again."
+)
+
+
+class UnusableNotes(Exception):
+    """The model answered, but the answer holds nothing a student could read.
+
+    A model given a garbled or empty transcript does the right thing and refuses
+    to invent a lecture — it returns a note whose body is empty and whose summary
+    explains why. Saving that as a finished lecture was wrong twice over: the
+    teacher's dashboard said "Notes ready" for a lecture that produced nothing,
+    and `processing_error` stayed NULL, so the retry button this project added
+    for failed lectures never appeared on the one case that most needs it.
+
+    "The model produced nothing usable" is a failure, and is recorded as one.
+    """
+
+
+def _usable(notes: dict) -> bool:
+    """Whether generated notes hold anything a student could actually read.
+
+    Judged on the body alone. A note with no sections has nothing to read no
+    matter what its title or summary claim, and both are present even when the
+    model is explaining that it could not do the job.
+    """
+    if not isinstance(notes, dict):
+        return False
+    return bool(notes.get("sections"))
+
+
+def _adopt_generated_title(lecture: Lecture, notes: dict) -> None:
+    """Let the notes name the lecture, when the teacher did not name it.
+
+    An uploaded lecture falls back to the file's own name, which for a recording
+    made by a phone or a browser is an upload hash — several lectures here are
+    called `8b162721e0e7442a81817a82d30bbd24_lecture`, and that is what the
+    teacher's dashboard shows. The model has already read the whole transcript
+    and titled the notes; that title is the better name.
+
+    Only when the current title still equals the file's own stem, so a title the
+    teacher typed is never overwritten.
+    """
+    generated = (notes or {}).get("title")
+    if not isinstance(generated, str) or not generated.strip():
+        return
+    if lecture.title == UNTITLED_LECTURE:
+        lecture.title = generated.strip()[:255]
 
 # A lecture still `processing` that this process is not working on, and that was
 # last touched before this process started, was left behind by a restart. Anything
@@ -79,6 +137,14 @@ def process(db: Session, lecture_id: UUID) -> None:
         else:
             _notes_from_transcript(db, lecture)
         db.commit()
+    except UnusableNotes as exc:
+        # Not an error in the pipeline: the model worked and found nothing to
+        # teach. Its own sentence says so, and `ai_failure_detail` would replace
+        # it with the generic "could not be made" wording.
+        logger.info("Lecture %s produced no usable notes", lecture_id)
+        db.rollback()
+        _fail(db, lecture_id, str(exc))
+        return
     except Exception as exc:
         logger.exception("Processing lecture %s failed", lecture_id)
         db.rollback()
@@ -152,9 +218,13 @@ def _notes_from_transcript(db: Session, lecture: Lecture) -> None:
     generate_pdf(notes, str(pdf_path))
     render_html(notes, str(html_path))
 
+    if not _usable(notes):
+        raise UnusableNotes(TRANSCRIPT_UNUSABLE)
+
     service = LectureService(db)
     service.save_note(lecture=lecture, title=notes.get("title", lecture.title),
                       content=notes, pdf_path=str(pdf_path), html_path=str(html_path))
+    _adopt_generated_title(lecture, notes)
     _complete(service, lecture)
 
 
@@ -193,9 +263,14 @@ def _notes_from_audio(db: Session, lecture: Lecture) -> None:
         transcript_path=str(
             DEBUG_DIR / Path(result["debug_folder"]).name / "01_full_transcript.txt"),
     )
+    if not _usable(result["notes"]):
+        lecture.debug_path = result["debug_folder"]
+        raise UnusableNotes(AUDIO_UNUSABLE)
+
     service.save_note(lecture=lecture, title=result["notes"].get("title", lecture.title),
                       content=result["notes"], pdf_path=result["pdf"],
                       html_path=result["html"])
+    _adopt_generated_title(lecture, result["notes"])
     lecture.debug_path = result["debug_folder"]
     _complete(service, lecture)
 

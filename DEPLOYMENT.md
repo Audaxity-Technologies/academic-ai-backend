@@ -61,6 +61,9 @@ The API stops at start-up, with a message in the logs, if:
 | `AI_REQUESTS_PER_WINDOW` / `AI_WINDOW_MINUTES` | 40 / 10 | Per-person allowance on AI requests (tutor, flashcards, practice exams, voice). Beyond it the API answers 429. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | empty, 587, empty, empty, empty, `starttls` | Outgoing email for password reset links. `SMTP_SECURITY` is `starttls` (port 587), `ssl` (port 465) or `none` (a local relay only). Email is off while `SMTP_HOST` or `SMTP_FROM` is empty. |
 | `RESET_LINK_MINUTES` / `ADMIN_RESET_LINK_HOURS` | 60 / 72 | How long an emailed reset link lasts, and one an institution administrator issues. Every link works once. |
+| `REDIS_URL` | empty | Where the sign-in limit, the AI allowance, in-flight lecture claims and the lecture queue live. Empty keeps all four in the API process's own memory, which allows only one API process. See **Running more than one process**. |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | 10 / 10 | Database connections, **per process**. Multiply by the number of API and worker processes and compare with PostgreSQL's `max_connections`. |
+| `RETENTION_RECORDING_DAYS` / `RETENTION_DEBUG_DAYS` | 90 / 90 | How long a finished lecture's recording and working folder are kept. `0` keeps them forever. See **Personal data**. |
 | `LOG_LEVEL` | INFO | Every log line carries the request id; an unexpected error tells the user a reference that matches it. |
 
 Sign-in attempts are limited to 5 wrong passwords per email, or 30 per address, in 15 minutes.
@@ -106,6 +109,38 @@ docker run --rm -v academic-ai-backend_uploads:/u -v academic-ai-backend_outputs
 
 To restore, stop the API, run `pg_restore --clean --if-exists -d audaxity` into the `db` container, untar the files into the two volumes, and start the API again. **Test a restore on a spare machine before relying on the backups.**
 
+## Personal data: export, deletion and retention
+
+Three obligations, and all three are now in the product rather than in a policy
+document nobody can enforce.
+
+**Export.** `GET /api/v1/users/me/export` returns everything held about the
+signed-in person as one JSON file — account, courses, saved items, flashcards
+and their review history, study goals, what the system concluded about their
+understanding, and every tutor conversation. It is on the Profile page as
+**Download my data**.
+
+**Deletion.** `DELETE /api/v1/users/me`, asking for the password again, erases
+the account and everything personal to it. It **refuses, by name**, while the
+account still owns courses: deleting a teacher then would take their lectures
+and notes away from the students revising from them. Hand the course over or
+delete it first.
+
+**Retention.** Recordings and the intermediate working folders expire:
+
+```bash
+python scripts/purge_expired_media.py --dry-run   # what would go
+python scripts/purge_expired_media.py             # do it
+```
+
+Run it nightly on the machine that holds the files. The windows are
+`RETENTION_RECORDING_DAYS` and `RETENTION_DEBUG_DAYS` (90 days each by default;
+`0` keeps that kind forever). Only *finished* lectures are purged — a failed one
+keeps its recording, because retry rebuilds the notes from it — and notes are
+never touched. **Run `--dry-run` first on a real installation**: the first run
+deletes the only copy of every old lecture's audio, and the count tells you
+whether someone typed 9 instead of 90.
+
 ## Monitoring
 
 - Health: `GET /api/v1/health/` answers 200 only when the database answers a query. Point an uptime monitor at it.
@@ -114,11 +149,43 @@ To restore, stop the API, run `pg_restore --clean --if-exists -d audaxity` into 
 
 ## Known limits (before scaling past one server)
 
-- **One API process.** Lecture processing runs as in-process background tasks, and the sign-in and AI-request limits count in memory. Running several API processes would need a job queue (for example Redis with RQ or Celery) and a shared store for the limiter.
-- **Files on local volumes.** Running several servers needs object storage (S3-compatible) instead.
+- **Files on local volumes.** Running several servers needs object storage (S3-compatible) instead. This is the remaining blocker to a second *machine*: the API and the worker both read and write `uploads` and `outputs`, so today they must share a disk.
 - **No error tracking** is wired in.
 - **AI capacity** is the main operational risk; see prerequisite 4.
-- **Data retention:** recordings and transcripts are kept until a course is deleted. Institutions may require a retention period, which is not implemented yet.
+
+## Running more than one process
+
+Set `REDIS_URL` and the four things that have to be shared — the sign-in limit,
+the per-person AI allowance, the guard against the same lecture being submitted
+twice, and the queue of lectures waiting for notes — move out of each process's
+memory and into Redis. `docker-compose.prod.yml` does this for you: it includes a
+`redis` service and a `worker` service, and sets `REDIS_URL` on both the API and
+the worker.
+
+Leave `REDIS_URL` unset and nothing changes from how this project has always
+worked: one API process that makes the notes itself, which is right for a laptop
+and for a single small installation.
+
+**With Redis configured:**
+
+- The API only enqueues a submitted lecture; `scripts/worker.py` does the work.
+  Transcription stops competing with serving pages.
+- Several API processes are safe. `--workers N` on uvicorn, or `--scale api=N`.
+  Before this, two workers meant two sign-in budgets and two AI allowances.
+- Workers scale separately: `docker compose -f docker-compose.prod.yml --scale worker=3 up -d`.
+  Lecture processing is the CPU-bound half and deserves its own sizing.
+- Watch the queue with `rq info --url $REDIS_URL`.
+
+**What it does not change.** A worker killed mid-lecture still leaves that
+lecture `processing`, and the API still reclaims it and tells the teacher it was
+interrupted — the queue makes the work survive a *website* restart, not a worker
+crash. And if Redis is unreachable when a lecture is submitted, the API processes
+it in-process rather than losing it: a degraded deployment beats a lost class.
+
+**Connection pool.** `DB_POOL_SIZE` (10) and `DB_MAX_OVERFLOW` (10) are per
+process. Four API processes plus three workers is up to 140 connections against
+PostgreSQL's default `max_connections` of 100 — raise one or lower the other, or
+put PgBouncer in front.
 
 ## Pre-launch checklist
 

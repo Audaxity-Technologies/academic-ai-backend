@@ -30,6 +30,11 @@ dependencies = [
     "sqlalchemy>=2.1.4",
     "uvicorn[standard]>=0.52.3",
     "python-pptx>=1.0.2",
+    # Shared sign-in limits, AI allowances, in-flight claims, and the lecture
+    # queue. Only used when REDIS_URL is set, but installed either way so the
+    # same image can run as an API process or as a worker.
+    "redis>=5.0",
+    "rq>=1.16",
 ]
 
 [project.optional-dependencies]
@@ -50,4 +55,13 @@ voice = [
     # host that is offline or has a read-only filesystem. Declaring it means it is in
     # place before the first request instead of being installed by one.
     "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+
+# Running the tests. `fakeredis[lua]` is not optional for them: the sliding
+# window in `app/core/shared_state.py` is a Lua script, and a fake Redis without
+# Lua cannot execute it — the tests would pass by never running the code that
+# matters.
+test = [
+    "pytest>=8",
+    "fakeredis[lua]>=2.23",
 ]

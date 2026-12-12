@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.constants import UserRole
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
 from app.models.user import User
@@ -12,7 +13,12 @@ from app.schemas.course import (
     CourseStudentEnrollment,
     CourseUpdate,
 )
+from app.schemas.course_invitation import (
+    InvitationCreate,
+    InvitationResponse,
+)
 from app.schemas.user import UserResponse
+from app.services.course_invitation_service import CourseInvitationService
 from app.services.course_service import CourseService
 
 from app.schemas.syllabus import (
@@ -26,6 +32,8 @@ router = APIRouter(
     prefix="/courses",
     tags=["Courses"],
 )
+
+NOT_THE_TEACHERS = "Only teachers can manage course enrollment"
 
 
 @router.post(
@@ -113,19 +121,59 @@ def delete_course(
 
 @router.post(
     "/{course_id}/students",
-    response_model=UserResponse,
+    response_model=InvitationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
 )
-def enroll_student(
+def invite_student(
     course_id: UUID,
     request: CourseStudentEnrollment,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return CourseService(db).enroll_student(
-        course_id=course_id,
-        student_email=str(request.email),
-        teacher=current_user,
-    )
+    """Invite an address to the course. The person joins by accepting.
+
+    202, not 201: nobody is enrolled by this call. It used to enrol immediately
+    and answer with the student's own record, which both skipped the student's
+    consent and told the caller whether that address has an account and what the
+    account holder is called.
+    """
+    course = CourseService(db).get_course(course_id, current_user)
+    return CourseInvitationService(db).invite(
+        course=course, email=str(request.email), teacher=current_user)
+
+
+@router.get(
+    "/{course_id}/invitations",
+    response_model=list[InvitationResponse],
+)
+def list_course_invitations(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Who has been invited to this course, and what became of each invitation."""
+    course = CourseService(db).get_course(course_id, current_user)
+    service = CourseInvitationService(db)
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_THE_TEACHERS)
+    return service.for_course(course)
+
+
+@router.delete(
+    "/{course_id}/invitations/{invitation_id}",
+    response_model=InvitationResponse,
+)
+def revoke_course_invitation(
+    course_id: UUID,
+    invitation_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Withdraw an invitation that has not been answered."""
+    course = CourseService(db).get_course(course_id, current_user)
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_THE_TEACHERS)
+    return CourseInvitationService(db).revoke(invitation_id, course)
 
 
 @router.get(

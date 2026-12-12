@@ -13,14 +13,19 @@ from sqlalchemy.orm import Session
 
 from app.database.dependencies.database import get_db
 from app.services.lecture_service import LectureService
-from app.core.constants import LectureSourceType, LectureStatus
+from app.core.constants import (
+    UNTITLED_LECTURE,
+    LectureSourceType,
+    LectureStatus,
+)
 from app.database.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.lecture import LectureProgress, LectureResponse
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
-from app.services.lecture_processing import reclaim_if_orphaned, run_lecture_processing
+from app.services.job_queue import enqueue_lecture
+from app.services.lecture_processing import reclaim_if_orphaned
 from app.services.lecture_submissions import fingerprint, hold, reject_saved_transcript, release
 from app.core.constants import UserRole, NoteStatus
 from app.models.lecture import Lecture
@@ -133,7 +138,7 @@ def upload_lecture(
 
         lecture = LectureService(db).create_lecture(
             course_id=course_id,
-            title=title or Path(original_filename).stem,
+            title=title or UNTITLED_LECTURE,
             source_type=LectureSourceType.AUDIO,
             source_path=str(file_path),
             planned_class_id=linked_class,
@@ -149,7 +154,7 @@ def upload_lecture(
     finally:
         file.file.close()
 
-    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    enqueue_lecture(background_tasks, lecture.id, claim_key)
     return _queued(lecture, linked_class)
 
 
@@ -186,7 +191,7 @@ def process_transcript(
 
         lecture = lecture_service.create_lecture(
             course_id=request.course_id,
-            title=request.title or safe_filename,
+            title=request.title or UNTITLED_LECTURE,
             source_type=LectureSourceType.TRANSCRIPT,
             planned_class_id=linked_class,
         )
@@ -203,7 +208,7 @@ def process_transcript(
         release(claim_key)
         raise
 
-    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    enqueue_lecture(background_tasks, lecture.id, claim_key)
     return _queued(lecture, linked_class)
 
 
@@ -273,7 +278,7 @@ def retry_lecture(
         db.rollback()
         release(claim_key)
         raise
-    background_tasks.add_task(run_lecture_processing, lecture.id, claim_key)
+    enqueue_lecture(background_tasks, lecture.id, claim_key)
     return _queued(lecture, lecture.planned_class_id)
 
 

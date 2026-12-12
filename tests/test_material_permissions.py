@@ -186,7 +186,8 @@ def test_the_background_run_saves_the_notes_then_aligns(monkeypatch, tmp_path):
     from app.services import lecture_processing
     lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
     content = {"title": "Transactions", "summary": "A unit of work.", "learning_objectives": [],
-               "sections": [], "questions_and_answers": [], "revision_summary": None}
+               "sections": [{"heading": "What a transaction is", "body": "A unit of work that either all happens or none of it does."}],
+               "questions_and_answers": [], "revision_summary": None}
     monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript", lambda *args: content)
     lecture_processing.process(db, lecture.id)
     service.save_note.assert_called_once()
@@ -197,14 +198,68 @@ def test_the_background_run_saves_the_notes_then_aligns(monkeypatch, tmp_path):
     assert aligned == [lecture.id]
 
 
+def test_notes_with_nothing_to_read_are_recorded_as_a_failure(monkeypatch, tmp_path):
+    """A model that refuses to invent a lecture must not read as a finished one.
+
+    Given a garbled transcript the model does the right thing: it returns a note
+    whose body is empty and whose summary explains why. That used to be saved and
+    the lecture marked COMPLETED, so the teacher's dashboard said "Notes ready"
+    for a lecture that produced nothing and the retry button never appeared.
+    """
+    from app.core.constants import LectureStatus
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    refusal = {"title": "Invalid Lecture Transcript",
+               "summary": "The transcript is corrupted and cannot be turned into notes.",
+               "learning_objectives": [], "sections": [], "questions_and_answers": [],
+               "revision_summary": None}
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript",
+                        lambda *args: refusal)
+    lecture_processing.process(db, lecture.id)
+    assert lecture.status == LectureStatus.FAILED
+    assert lecture.processing_error == lecture_processing.TRANSCRIPT_UNUSABLE
+    # Nothing a student could read was stored, and alignment never ran.
+    service.save_note.assert_not_called()
+    assert aligned == []
+
+
+def test_the_notes_name_a_lecture_the_teacher_did_not_name(monkeypatch, tmp_path):
+    """A browser recording's file name is a hash; the notes' title is a name."""
+    from app.core.constants import UNTITLED_LECTURE
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    lecture.title = UNTITLED_LECTURE
+    content = {"title": "Rolling motion", "summary": "", "learning_objectives": [],
+               "sections": [{"heading": "Rolling", "body": "Without slipping."}],
+               "questions_and_answers": [], "revision_summary": None}
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript", lambda *args: content)
+    lecture_processing.process(db, lecture.id)
+    assert lecture.title == "Rolling motion"
+
+
+def test_a_title_the_teacher_typed_is_never_overwritten(monkeypatch, tmp_path):
+    from app.services import lecture_processing
+    lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
+    lecture.title = "Week 4: rotational motion"
+    content = {"title": "Rolling motion", "summary": "", "learning_objectives": [],
+               "sections": [{"heading": "Rolling", "body": "Without slipping."}],
+               "questions_and_answers": [], "revision_summary": None}
+    monkeypatch.setattr(lecture_processing, "generate_notes_from_transcript", lambda *args: content)
+    lecture_processing.process(db, lecture.id)
+    assert lecture.title == "Week 4: rotational motion"
+
+
 def test_the_background_entry_point_always_gives_the_claim_back(monkeypatch):
     from contextlib import nullcontext
     from app.services import lecture_processing, lecture_submissions
     monkeypatch.setattr("app.database.session.SessionLocal", lambda: nullcontext(Mock()))
     monkeypatch.setattr(lecture_processing, "process", Mock(side_effect=RuntimeError("boom")))
-    key = lecture_submissions.hold(uuid4(), "digest")
+    course_id, digest = uuid4(), "digest"
+    key = lecture_submissions.hold(course_id, digest)
     lecture_processing.run_lecture_processing(uuid4(), key)
-    assert key not in lecture_submissions._in_flight
+    # Given back, so the same submission can be made again rather than being
+    # refused forever by a claim nobody holds.
+    lecture_submissions.hold(course_id, digest)
 
 
 def test_a_lecture_left_processing_by_a_restart_becomes_a_failure_to_retry():
@@ -295,7 +350,8 @@ def test_the_background_run_transcribes_audio_and_saves_both(monkeypatch, tmp_pa
     lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
     lecture.source_type = LectureSourceType.AUDIO
     lecture.source_path = "uploads/lecture.wav"
-    content = {"title": "Spoken", "summary": "", "learning_objectives": [], "sections": [],
+    content = {"title": "Spoken", "summary": "", "learning_objectives": [],
+               "sections": [{"heading": "Spoken point", "body": "What the lecturer said."}],
                "questions_and_answers": [], "revision_summary": None}
     monkeypatch.setattr(lecture_processing, "process_lecture", lambda path, topic_hints=None: {
         "transcript": "Original spoken lecture", "notes": content, "pdf": "outputs/test.pdf",
@@ -493,11 +549,15 @@ def _stub_submission(e, monkeypatch, tmp_path, release_claims=True):
     service.create_lecture.return_value = SimpleNamespace(id=uuid4(), debug_path=None)
     monkeypatch.setattr(lectures, "LectureService", lambda db: service)
     queued = []
-    def queue(lecture_id, claim_key=None):
+    # The route no longer calls the processing function: it hands the lecture to
+    # `enqueue_lecture`, which runs it here or puts it on the queue depending on
+    # whether this deployment has one. Standing in for that is the right seam.
+    def queue(background_tasks, lecture_id, claim_key=None):
         queued.append((lecture_id, claim_key))
         if release_claims and claim_key is not None:
             lecture_submissions.release(claim_key)
-    monkeypatch.setattr(lectures, "run_lecture_processing", queue)
+        return "in-process"
+    monkeypatch.setattr(lectures, "enqueue_lecture", queue)
     return service, queued
 
 
@@ -548,7 +608,8 @@ def test_the_same_transcript_is_not_queued_twice_while_its_notes_are_made(enviro
     assert service.create_lecture.call_count == 1
     # When the run ends it gives the claim back, and nothing stays held.
     lecture_submissions.release(queued[0][1])
-    assert not lecture_submissions._in_flight
+    third = e.client.post("/api/v1/lectures/transcript", json=body)
+    assert third.status_code != 409
 
 
 def test_a_refused_upload_leaves_no_file_behind(environment, monkeypatch, tmp_path):
