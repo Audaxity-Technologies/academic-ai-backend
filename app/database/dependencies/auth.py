@@ -19,8 +19,19 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    token = credentials.credentials
+    return authenticate_token(db, credentials.credentials)
 
+
+def authenticate_token(db: Session, token: str) -> User:
+    """The same checks, for a caller that is not an HTTP request.
+
+    A browser cannot set an Authorization header on a WebSocket, and a token in
+    the URL would be written into every access log and proxy trace it passes
+    through. The live tutor therefore sends its token as the first frame on the
+    socket and calls this. Splitting it out rather than copying it is the point:
+    the password-stamp and inactive-account checks below are security behaviour
+    that must not be allowed to drift between two call sites.
+    """
     try:
         payload = decode_access_token(token)
     except Exception:

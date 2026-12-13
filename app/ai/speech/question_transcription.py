@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import threading
 from pathlib import Path
 from typing import Protocol
 
@@ -44,6 +45,26 @@ class SpeechToText(Protocol):
     def transcribe(self, audio: bytes, filename: str, language: str | None) -> str: ...
 
 
+_groq_client = None
+_groq_lock = threading.Lock()
+
+
+def _groq():
+    """One client, reused.
+
+    A student speaking is a student waiting, and building a `Groq()` per
+    question threw away the connection pool and paid for a fresh TLS handshake
+    every time — about 0.2s of the gap, spent on nothing.
+    """
+    global _groq_client
+    with _groq_lock:
+        if _groq_client is None:
+            from groq import Groq
+
+            _groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=30)
+        return _groq_client
+
+
 class GroqWhisper:
     name = "groq-whisper"
 
@@ -54,9 +75,7 @@ class GroqWhisper:
         return bool(os.getenv("GROQ_API_KEY"))
 
     def transcribe(self, audio: bytes, filename: str, language: str | None) -> str:
-        from groq import Groq
-
-        client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=30)
+        client = _groq()
         options = {"language": language} if language else {}
         result = client.audio.transcriptions.create(
             file=(filename, audio),

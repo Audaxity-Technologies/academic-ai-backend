@@ -24,7 +24,18 @@ from collections import OrderedDict
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview")
+# Measured on 2026-12-13, same key, same text, same voice:
+#
+#   gemini-3.8-flash-tts            5.3s  then 4.9s
+#   gemini-3.8-flash-lite-tts       4.9s  then 3.7s
+#   gemini-3.1-flash-tts-preview   47.6s  then 44.7s   <- what this used to be
+#
+# The preview model's cost is a flat ~48 seconds whatever the text: twenty
+# characters took 47.5s and forty-eight took 48.0s, so it is queueing, not
+# synthesis. A tutor the student waits forty-eight seconds to hear is not a
+# tutor they will ask a second question. The general-availability model is the
+# same voices at a tenth of the wait.
+MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 MAX_CHARS = 500
 SAMPLE_RATE = 24000
 
@@ -54,6 +65,10 @@ _cache_lock = threading.Lock()
 _CACHE_SIZE = 64
 _client = None
 _client_lock = threading.Lock()
+
+# Each synthesis is a fresh HTTPS request; reusing one client keeps the
+# connection pool and its TLS session rather than paying for a new handshake
+# inside the gap the student is listening to.
 
 
 class SpeechUnavailable(Exception):
