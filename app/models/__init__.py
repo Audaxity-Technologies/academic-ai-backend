@@ -13,6 +13,7 @@ from app.models.syllabus_unit import SyllabusUnit
 from app.models.syllabus_subtopic import SyllabusSubtopic
 from app.models.syllabus_topic_link import SyllabusTopicLink
 from app.models.conversation import ConversationThread, ConversationMessage
+from app.models.announcement import Announcement
 from app.models.course_invitation import CourseInvitation
 from app.models.recording_consent import (
     CourseRecordingNotice,
@@ -80,6 +81,7 @@ __all__ = [
     "Note",
     "SyllabusMapping",
     "RAGChunk",
+    "Announcement",
     "CourseInvitation",
     "CourseRecordingNotice",
     "RecordingConsent",

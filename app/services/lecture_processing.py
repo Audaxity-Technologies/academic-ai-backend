@@ -154,6 +154,14 @@ def process(db: Session, lecture_id: UUID) -> None:
     finally:
         with _running_lock:
             _running.discard(lecture_id)
+
+    # What the class was told that was not the lesson: "there is a test on
+    # Thursday", "bring your lab manual". It is in the transcript already, and
+    # it is the part a student who missed the class most needs. Nothing here
+    # reaches a student until the teacher approves it, and a failure is
+    # swallowed: the notes are the point, and announcements can be typed.
+    _record_announcements(db, lecture_id)
+
     # Alignment opens its own session and records its own failures.
     run_lecture_alignment(lecture_id)
 
@@ -279,6 +287,26 @@ def _complete(service: LectureService, lecture: Lecture) -> None:
     lecture.alignment_status = "pending"
     lecture.processing_error = None
     service.mark_completed(lecture)
+
+
+def _record_announcements(db: Session, lecture_id: UUID) -> None:
+    """Pull this class's announcements out of its transcript. Never raises."""
+    try:
+        from app.services.announcement_service import record_for_lecture
+
+        lecture = db.get(Lecture, lecture_id)
+        if lecture is None:
+            return
+        transcript = db.scalar(
+            select(Transcript).where(Transcript.lecture_id == lecture_id))
+        if transcript is None or not transcript.content:
+            return
+        found = record_for_lecture(db, lecture, transcript.content)
+        if found:
+            logger.info("Lecture %s has %d announcement(s) for review",
+                        lecture_id, found)
+    except Exception:
+        logger.exception("Announcement extraction failed for lecture %s", lecture_id)
 
 
 def _fail(db: Session, lecture_id: UUID, reason: str) -> None:

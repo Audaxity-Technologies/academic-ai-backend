@@ -35,6 +35,7 @@ from app.api.v1.catchup import router as catchup_router
 from app.api.v1.revision import router as revision_router
 
 from app.api.v1.student_home import router as student_home_router
+from app.api.v1.announcements import router as announcements_router
 from app.api.v1.tutor_live import router as tutor_live_router
 from app.api.v1.institutions.router import router as institutions_router
 from app.api.v1.teaching import router as teaching_router
@@ -63,6 +64,7 @@ api_router.include_router(analytics_router)
 api_router.include_router(notifications_router)
 api_router.include_router(auth_router)
 api_router.include_router(tutor_live_router)
+api_router.include_router(announcements_router)
 api_router.include_router(syllabus_router)
 api_router.include_router(conversations_router)
 

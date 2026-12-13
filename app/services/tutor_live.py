@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -71,6 +72,22 @@ MAX_SESSION_SECONDS = 15 * 60
 # Silence for this long ends it too: a student who walked away is not in a
 # conversation, and the socket is still costing.
 IDLE_SECONDS = 90
+
+# Two things a student comes to a tutor for, and they are not the same session.
+#
+# After a class, they have a question about the thing that just happened: they
+# lead, the tutor answers, and the material is one lecture.
+#
+# Before an examination, they want the subject taught back to them - everything
+# so far, in order, with someone checking they actually followed it. Nobody
+# revises a term by thinking of the right questions to ask; a tutor who only
+# answers is useless for that, because the student does not yet know what they
+# have forgotten.
+#
+# Same socket, same material, different job. The instruction is what differs.
+ASK = "ask"
+TEACH = "teach"
+MODES = (ASK, TEACH)
 
 SYSTEM_INSTRUCTION = """\
 You are a tutor for one course, speaking aloud with one student.
@@ -110,20 +127,28 @@ class Briefing:
         return not self.text.strip()
 
 
-def build_briefing(db: Session, course_id: UUID, user: User) -> Briefing:
+def build_briefing(db: Session, course_id: UUID, user: User,
+                   lecture_id: UUID | None = None) -> Briefing:
     """The approved notes for a course, in teaching order, within budget.
+
+    `lecture_id` narrows it to one class - the session a student wants on the
+    afternoon of that class. Without it the briefing is everything approved so
+    far, which is what revising for an examination needs: the whole subject up
+    to today, in the order it was taught.
 
     Approved only, whoever is asking. A teacher trying the live tutor is hearing
     what their students will hear, and a draft they have not published yet is
     not part of that.
     """
-    rows = db.execute(
+    query = (
         select(Note, Lecture.title)
         .join(Lecture, Lecture.id == Note.lecture_id)
         .where(Lecture.course_id == course_id,
                Note.status == NoteStatus.APPROVED)
-        .order_by(Lecture.created_at)
-    ).all()
+    )
+    if lecture_id is not None:
+        query = query.where(Lecture.id == lecture_id)
+    rows = db.execute(query.order_by(Lecture.created_at)).all()
 
     parts: list[str] = []
     used = 0
@@ -143,6 +168,46 @@ def build_briefing(db: Session, course_id: UUID, user: User) -> Briefing:
         counted += 1
 
     return Briefing(text="\n".join(parts), lectures=counted, truncated=truncated)
+
+
+# Notes are written to be read: they carry LaTeX, markdown emphasis and bullet
+# characters. A briefing that keeps them produces a tutor that says "dollar v
+# dollar equals omega dollar R dollar" out loud, which is what the first
+# teaching session did. The model is told to read formulas aloud properly, but
+# it cannot do that with markup it was handed as if it were prose.
+_MARKUP = [
+    (re.compile(r"\$\$(.+?)\$\$", re.S), r"\1"),     # display maths
+    (re.compile(r"\$(.+?)\$", re.S), r"\1"),          # inline maths
+    (re.compile(r"\\\((.+?)\\\)", re.S), r"\1"),      # \( ... \)
+    (re.compile(r"\\\[(.+?)\\\]", re.S), r"\1"),      # \[ ... \]
+    (re.compile(r"`{1,3}([^`]*)`{1,3}"), r"\1"),       # code spans
+    (re.compile(r"\*{1,3}([^*]+)\*{1,3}"), r"\1"),     # bold and italic
+    (re.compile(r"^#{1,6}\s*", re.M), ""),             # headings
+    (re.compile(r"^\s*[-*\u2022]\s+", re.M), ""),       # bullets
+    # A LaTeX command is NOT deleted. Dropping `\omega` turned "v equals omega
+    # R" into "v equals R" — a tutor saying the wrong physics confidently, which
+    # is the one failure this product is built to avoid. The few that would read
+    # as nonsense are translated; everything else keeps its name, because
+    # "omega" spoken aloud is exactly what a teacher says.
+    (re.compile(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}"), r"\1 over \2"),
+    (re.compile(r"\\sqrt\s*\{([^{}]*)\}"), r"the square root of \1"),
+    (re.compile(r"\\(?:cdot|times)\b"), " times "),
+    (re.compile(r"\\(?:leq|le)\b"), " less than or equal to "),
+    (re.compile(r"\\(?:geq|ge)\b"), " greater than or equal to "),
+    (re.compile(r"\\(?:neq|ne)\b"), " not equal to "),
+    (re.compile(r"\\(?:approx|sim)\b"), " about "),
+    (re.compile(r"\\(?:left|right|displaystyle|text|mathrm|,|;|!)\b"), " "),
+    (re.compile(r"\\([a-zA-Z]+)"), r"\1"),            # keep the name, lose the slash
+    (re.compile(r"[{}]"), " "),
+    (re.compile(r"[ \t]{2,}"), " "),
+]
+
+
+def _speakable(text: str) -> str:
+    """Strip what a reader needs and a listener cannot hear."""
+    for pattern, replacement in _MARKUP:
+        text = pattern.sub(replacement, text)
+    return text.strip()
 
 
 def _readable(content: dict) -> str:
@@ -166,11 +231,44 @@ def _readable(content: dict) -> str:
             a = str(question.get("answer") or "").strip()
             if q and a:
                 pieces.append(f"Q: {q} A: {a}")
-    return "\n".join(pieces)
+    return _speakable("\n".join(pieces))
 
 
-def system_instruction(briefing: Briefing) -> str:
-    return SYSTEM_INSTRUCTION.format(briefing=briefing.text)
+TEACHING_INSTRUCTION = """You are a tutor for one course, teaching one student through it aloud, because
+they have an examination coming and want the whole subject gone over.
+
+The COURSE MATERIAL below is the notes their teacher wrote and approved, in the
+order it was taught. It is everything you know about this course.
+
+How to teach it:
+- **You lead.** They are revising, not asking: they do not yet know what they
+  have forgotten, so do not wait to be asked. Start by saying in one sentence
+  what the course covers and where you will begin.
+- Work through the material **in the order it was taught**, because each class
+  assumes the one before it.
+- Take one idea at a time. Explain it in a few sentences, in your own words,
+  then **ask them one question about it and wait.** Do not deliver the next idea
+  until they have answered - a monologue is a recording, not a tutor.
+- If their answer is wrong or vague, go back over that idea a different way
+  before moving on. If it is right, say so briefly and move on; do not praise at
+  length.
+- Say where you are as you go - "that is the end of the rotational motion class,
+  next is angular momentum" - so they can tell how much is left.
+- If they ask about something else, follow them there and come back.
+- Teach only what is in the material. Where the course does not cover something,
+  say so rather than filling it in from elsewhere.
+- You are speaking, not writing. Short sentences. No headings, no bullet points,
+  no markdown. Read formulas the way a teacher says them out loud.
+
+COURSE MATERIAL
+===============
+{briefing}
+"""
+
+
+def system_instruction(briefing: Briefing, mode: str = ASK) -> str:
+    template = TEACHING_INSTRUCTION if mode == TEACH else SYSTEM_INSTRUCTION
+    return template.format(briefing=briefing.text)
 
 
 # -- one session per person -------------------------------------------------

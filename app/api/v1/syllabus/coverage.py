@@ -11,6 +11,7 @@ from app.schemas.syllabus_coverage import (
     AlignmentQueued, CourseProgress, LectureCoverage, LectureSummary,
     RealignmentQueued, TopicProgress,
 )
+from app.services.course_modules import course_modules
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
@@ -99,3 +100,20 @@ def retry(lecture_id: UUID, tasks: BackgroundTasks,
     tasks.add_task(run_lecture_alignment, lecture.id)
     return {"status": "pending"}
 
+
+@router.get("/courses/{course_id}/modules")
+def modules(course_id: UUID, version_id: UUID | None = None, legacy: bool = False,
+            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The course as its modules, and as its days.
+
+    One endpoint for two readers. A student uses it to revise a module at a
+    time, or to find the day they missed. A teacher uses `left_behind` on it:
+    the topics skipped in a module they have already moved past, which is the
+    only kind of gap the ordinary run of teaching will never close by itself.
+
+    No response model: the shape is the coverage service's unit structure with
+    classes and gaps attached, and pinning a schema over it would mean
+    restating a tree that is already defined by `CourseProgress`.
+    """
+    CourseService(db).get_course_for_user(course_id, user)
+    return course_modules(db, course_id, user, version_id, legacy)

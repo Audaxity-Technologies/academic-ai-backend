@@ -36,9 +36,12 @@ from app.database.dependencies.auth import authenticate_token
 from app.database.session import SessionLocal
 from app.services.course_service import CourseService
 from app.services.tutor_live import (
+    ASK,
     IDLE_SECONDS,
     MAX_SESSION_SECONDS,
     MODEL,
+    MODES,
+    TEACH,
     AlreadyTalking,
     build_briefing,
     claim_session,
@@ -76,7 +79,12 @@ async def live_tutor(socket: WebSocket) -> None:
         user = authenticate_token(db, str(request.get("token") or ""))
         course_id = UUID(str(request.get("course_id")))
         course = CourseService(db).get_course_for_user(course_id, user)
-        briefing = build_briefing(db, course_id, user)
+        # Two sessions a student wants, and the difference is what is briefed:
+        # today's class on the afternoon of that class, or the whole subject so
+        # far when an examination is coming.
+        lecture = request.get("lecture_id")
+        lecture_id = UUID(str(lecture)) if lecture else None
+        briefing = build_briefing(db, course_id, user, lecture_id)
     except Exception as exc:
         # Deliberately one message for every reason: a bad token, a course that
         # is not yours and a course that does not exist are indistinguishable
@@ -96,8 +104,8 @@ async def live_tutor(socket: WebSocket) -> None:
         db.close()
         await socket.close(
             POLICY,
-            "This course has no approved notes yet, so there is nothing to "
-            "talk about. Ask your teacher to publish a class first.")
+            "There are no approved notes to talk about yet. Ask your teacher "
+            "to publish a class first.")
         return
 
     try:
@@ -107,6 +115,8 @@ async def live_tutor(socket: WebSocket) -> None:
         await socket.close(POLICY, str(exc))
         return
 
+    mode = str(request.get("mode") or ASK)
+    mode = mode if mode in MODES else ASK
     voice = str(request.get("voice") or DEFAULT_VOICE)
     voice = voice if voice in VOICES else DEFAULT_VOICE
     accent = str(request.get("accent") or DEFAULT_ACCENT)
@@ -116,7 +126,7 @@ async def live_tutor(socket: WebSocket) -> None:
     db = None
 
     try:
-        await _converse(socket, briefing, voice, accent, course_name)
+        await _converse(socket, briefing, voice, accent, course_name, mode)
     except WebSocketDisconnect:
         pass
     except Exception:
@@ -138,7 +148,7 @@ async def live_tutor(socket: WebSocket) -> None:
 
 
 async def _converse(socket: WebSocket, briefing, voice: str, accent: str,
-                    course_name: str) -> None:
+                    course_name: str, mode: str = ASK) -> None:
     """Hold one conversation, pumping audio both ways until someone stops."""
     from google import genai
     from google.genai import types
@@ -146,7 +156,7 @@ async def _converse(socket: WebSocket, briefing, voice: str, accent: str,
     client = genai.Client(api_key=__import__("os").environ["GEMINI_API_KEY"])
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        system_instruction=system_instruction(briefing),
+        system_instruction=system_instruction(briefing, mode),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice))),
@@ -160,12 +170,23 @@ async def _converse(socket: WebSocket, briefing, voice: str, accent: str,
         await socket.send_text(json.dumps({
             "type": "ready",
             "course": course_name,
+            "mode": mode,
             "lectures": briefing.lectures,
             # Said rather than hidden: a student should know the tutor was
             # briefed on part of the course, not all of it.
             "partial": briefing.truncated,
             "max_seconds": MAX_SESSION_SECONDS,
         }))
+
+        if mode == TEACH:
+            # The student came to be taught, not to think of a question. Nudge
+            # the model to open, or both sides sit in silence waiting for the
+            # other — which is exactly how a revision session dies.
+            await session.send_client_content(
+                turns=types.Content(role="user", parts=[types.Part(
+                    text="I am revising for an examination. Start teaching me "
+                         "this course from the beginning.")]),
+                turn_complete=True)
 
         stop = asyncio.Event()
 

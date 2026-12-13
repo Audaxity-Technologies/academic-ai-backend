@@ -188,6 +188,55 @@ For comparison, the same question through the request/response path:
   queued. Without that the tutor keeps talking over them for several seconds,
   which is precisely what makes a voice assistant feel like a machine.
 
+## Two sessions, not one
+
+A student arrives wanting one of two different things, and a single "talk to the
+tutor" button serves only the first.
+
+**After a class** they have a question about the thing that just happened. They
+lead, the tutor answers, and the material is that one lecture.
+
+**Before an examination** they want the subject taught back to them — everything
+approved so far, in the order it was taught, with someone checking they followed
+it. Nobody revises a term by thinking of the right questions to ask: a tutor who
+only answers is useless here, because the student does not yet know what they
+have forgotten.
+
+Same socket, same material, two differences:
+
+- `lecture_id` in the opening frame briefs on one class; left out, the briefing
+  is the whole subject so far.
+- `mode` is `ask` (the tutor waits) or `teach` (the tutor leads, works in
+  teaching order, explains one idea, asks a question and **waits for an answer**
+  before moving on). In teaching mode the server opens the conversation itself,
+  because otherwise both sides sit in silence waiting for the other — which is
+  how a revision session dies in its first ten seconds.
+
+Verified against the real service. The whole subject, teaching mode, briefed on
+four classes, first sound 2.3 s after connecting:
+
+> *"This course covers rotational dynamics, and we will begin with the concept
+> of moment of inertia. Mass resists a push, while the moment of inertia resists
+> a twist. The same object has different moments of inertia depending on the
+> axis of rotation, so you must always specify the axis. If you have a ring and
+> a disc with t…"*
+
+It stated the scope, started at the first class, took one idea, and ended with a
+question. Scoped to one class it briefs on that class alone.
+
+### What the first teaching session got wrong
+
+It said **"v equals dollar omega dollar R"** out loud. Notes are written to be
+read, so they carry LaTeX and markdown, and handing that to a model as prose
+makes it read the markup.
+
+The fix is not simply deleting it. Stripping `\omega` turns "v equals omega R"
+into "v equals R" — a tutor saying the wrong physics confidently, which is the
+one failure this product exists to avoid. So the few commands that would read as
+nonsense are translated (`\frac{1}{2}` becomes "1 over 2", `\sqrt{2gh}` becomes
+"the square root of 2gh") and everything else keeps its name, because "omega"
+spoken aloud is exactly what a teacher says.
+
 ## Still to do
 
 - **Retrieval as a tool call.** The briefing is the whole grounding today, so a

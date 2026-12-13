@@ -93,6 +93,92 @@ def test_the_instruction_keeps_the_tutor_inside_the_course():
     assert "no markdown" in instruction.lower()
 
 
+# -- what a listener can actually hear -------------------------------------
+
+
+def test_formulas_lose_their_markup_but_not_their_meaning():
+    """The first live teaching session read "dollar v dollar equals omega R".
+
+    Notes are written to be read, so they carry LaTeX. A briefing that keeps it
+    produces a tutor that says the dollar signs out loud.
+    """
+    from app.services.tutor_live import _speakable
+
+    assert _speakable(r"$v$ equals $\omega R$") == "v equals omega R"
+    assert _speakable("$\\tau = r \\times F$") == "tau = r times F"
+
+
+def test_a_latex_command_is_never_simply_deleted():
+    """Deleting it is worse than leaving it: it makes the physics wrong.
+
+    Stripping a command turns "v equals omega R" into "v equals R", which a
+    tutor then says confidently. A command whose name reads correctly aloud
+    keeps its name; the few that would not are translated.
+    """
+    from app.services.tutor_live import _speakable
+
+    assert "omega" in _speakable(r"$\omega$")
+    assert _speakable("K = \\frac{1}{2} m v^2") == "K = 1 over 2 m v^2"
+    assert _speakable(r"v = \sqrt{2gh}") == "v = the square root of 2gh"
+
+
+def test_headings_bullets_and_emphasis_go():
+    from app.services.tutor_live import _speakable
+
+    assert _speakable("## Heading") == "Heading"
+    assert _speakable("- a bullet") == "a bullet"
+    assert _speakable("**Bold** and text") == "Bold and text"
+
+
+# -- teaching, as opposed to answering --------------------------------------
+
+
+def test_the_teaching_instruction_tells_the_tutor_to_lead():
+    """A student revising does not know what they have forgotten.
+
+    A tutor that waits to be asked is useless for an examination, so the
+    teaching session opens the conversation and works in teaching order.
+    """
+    from app.services.tutor_live import TEACH
+
+    briefing = build_briefing(
+        _db([(_note("Torque", "Turning effect."), "c1")]),
+        uuid4(), SimpleNamespace(id=uuid4()))
+
+    instruction = system_instruction(briefing, TEACH).lower()
+
+    assert "you lead" in instruction
+    assert "in the order it was taught" in instruction
+    # And it must stop for an answer rather than lecture at them.
+    assert "wait" in instruction
+
+
+def test_asking_and_teaching_are_different_instructions():
+    from app.services.tutor_live import ASK, TEACH
+
+    briefing = build_briefing(
+        _db([(_note("Torque", "Turning effect."), "c1")]),
+        uuid4(), SimpleNamespace(id=uuid4()))
+
+    assert system_instruction(briefing, ASK) != system_instruction(briefing, TEACH)
+    # Both are still held to the course material.
+    for mode in (ASK, TEACH):
+        assert "Turning effect." in system_instruction(briefing, mode)
+
+
+def test_one_class_can_be_briefed_on_its_own():
+    """The afternoon of a class, the subject is that class."""
+    db = Mock()
+    db.execute.return_value.all.return_value = [
+        (_note("Rolling motion", "Rolling is rotating and moving."), "c4")]
+
+    briefing = build_briefing(db, uuid4(), SimpleNamespace(id=uuid4()),
+                              lecture_id=uuid4())
+
+    assert briefing.lectures == 1
+    assert "Rolling" in briefing.text
+
+
 # -- one conversation at a time --------------------------------------------
 
 
