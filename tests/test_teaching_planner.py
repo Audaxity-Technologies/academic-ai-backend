@@ -6,6 +6,7 @@ against a real SQLite database through the real app, with the model call replace
 the routes, authorisation, migrations-equivalent metadata and service transactions are
 all genuinely exercised. No test here contacts a provider or spends credits.
 """
+import math
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace as N
@@ -216,6 +217,57 @@ def test_syllabus_order_uses_the_printed_hours_without_wasting_class_time():
         assert sum(budgets[index - 1].minutes for index in item.topics) <= 50 * 1.25
 
 
+def test_the_lecture_classes_add_up_to_the_hours_the_syllabus_prints():
+    """The defect a real syllabus exposed.
+
+    BCSE204L prints 45 hours. The plan came back with 48 one-hour lecture
+    classes — 2880 minutes against 2700 — while its own first assumption said
+    every duration came from the printed hours. Each of the model's groups had
+    been rounded on its own, and the roundings added up.
+    """
+    unit = _unit("Algorithms", hours=45)
+    topics = [_topic(f"Topic {index}", unit) for index in range(22)]
+    budgets = planner.build_budgets(topics, {unit.id: unit})
+    # The model's own grouping: 22 topics in nine uneven sessions.
+    groups = [[1, 2, 3], [4, 5], [6], [7, 8, 9, 10], [11, 12],
+              [13, 14, 15], [16, 17], [18, 19, 20], [21, 22]]
+    draft = planner.PlanDraft(classes=[
+        planner.ClassDraft(title=f"Session {number}", kind="lecture", topics=group)
+        for number, group in enumerate(groups, 1)])
+
+    fitted, _ = planner.fit_to_hours(draft, budgets, 60)
+
+    lectures = [item for item in fitted.classes if item.kind == "lecture"]
+    # The whole property: the classes are the slots the budget needs, with no
+    # rounding piled on top. (`build_budgets` rounds each topic's share, so the
+    # budget itself is a few minutes over the printed 2700 — a separate and
+    # much smaller drift than the one this test exists for.)
+    needed = math.ceil(sum(item.minutes for item in budgets) / 60)
+    assert len(lectures) == needed
+    assert 45 <= needed <= 46
+
+
+def test_every_group_the_model_made_still_gets_at_least_one_class():
+    """More groups than the budget is a real overshoot, not one to hide.
+
+    A group the model made is a group the teacher will teach, so it keeps its
+    class and the plan says it needs more time than the syllabus prints.
+    """
+    unit = _unit("Short unit", hours=2)
+    topics = [_topic(f"Topic {index}", unit) for index in range(6)]
+    budgets = planner.build_budgets(topics, {unit.id: unit})
+    draft = planner.PlanDraft(classes=[
+        planner.ClassDraft(title=f"Session {index}", kind="lecture", topics=[index])
+        for index in range(1, 7)])
+
+    fitted, _ = planner.fit_to_hours(draft, budgets, 60)
+
+    lectures = [item for item in fitted.classes if item.kind == "lecture"]
+    assert len(lectures) == 6          # two printed hours, six groups
+    assert {item.title for item in lectures} == {
+        f"Session {index}" for index in range(1, 7)}
+
+
 def test_a_model_plan_with_too_few_sessions_is_fitted_to_the_printed_hours():
     """The model grouped 45 hours into 26 sessions; the hours decide the count."""
     unit = _unit("Unit I", hours=4)
@@ -233,12 +285,23 @@ def test_a_model_plan_with_too_few_sessions_is_fitted_to_the_printed_hours():
     fitted, added = planner.fit_to_hours(draft, budgets, 50)
     titles = [item.title for item in fitted.classes]
 
-    assert titles == ["First half (part 1 of 2)", "First half (part 2 of 2)",
-                      "Second half (part 1 of 2)", "Second half (part 2 of 2)",
+    # Six classes of 50 minutes hold 300 minutes, and this syllabus prints 360.
+    # Rounding each group on its own used to produce exactly that — a plan an
+    # hour short of the syllabus while claiming its durations came from the
+    # printed hours. The budget is now shared out across the groups by largest
+    # remainder, so the classes are the smallest whole number of slots that
+    # holds the printed minutes: ceil(360 / 50) = 8.
+    assert titles == ["First half (part 1 of 3)", "First half (part 2 of 3)",
+                      "First half (part 3 of 3)",
+                      "Second half (part 1 of 3)", "Second half (part 2 of 3)",
+                      "Second half (part 3 of 3)",
                       "Unit revision", "Industry talk (part 1 of 2)",
                       "Industry talk (part 2 of 2)"]
-    assert added == 3
-    assert [item.topics for item in fitted.classes[:4]] == [[1, 2], [3, 4], [5, 6], [7, 8]]
+    assert added == 5
+    assert len([item for item in fitted.classes if item.kind == "lecture"]) == 8
+    # Every topic still lands in exactly one class of its own group, in order.
+    assert [item.topics for item in fitted.classes[:6]] == [
+        [1], [2, 3], [4], [5], [6, 7], [8]]
     # A topic longer than a class is taught in each of its classes.
     assert fitted.classes[-1].topics == [9] and fitted.classes[-2].topics == [9]
     # The model's objectives are kept on every part.

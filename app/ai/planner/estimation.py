@@ -401,16 +401,30 @@ def fit_to_hours(draft: PlanDraft, budgets: list[TopicBudget],
             for index in set(item.topics):
                 appearances[index] = appearances.get(index, 0) + 1
 
+    # How many classes each lecture group needs, decided for all of them at once.
+    #
+    # Rounding each group on its own was wrong by exactly the amount the
+    # rounding adds up to: on a 45-hour syllabus it produced 48 lecture classes
+    # — 2880 minutes against the 2700 the syllabus prints — while the plan said
+    # in its own first line that every duration came from the printed hours.
+    # Three phantom hours is three classes a teacher is told to find.
+    #
+    # So the budget is shared out by largest remainder: every group gets the
+    # whole classes its minutes pay for, and the classes left over go to the
+    # groups with the largest fraction unspent. The total is then the budget,
+    # not the budget plus whatever rounding happened to collect.
+    wanted = _sessions_per_group(draft, budgets, appearances, slot_minutes)
+
     fitted: list[ClassDraft] = []
     added = 0
-    for item in draft.classes:
+    for position, item in enumerate(draft.classes):
         topics = [index for index in item.topics if 1 <= index <= len(budgets)]
         if item.kind != "lecture" or not topics:
             fitted.append(item)
             continue
         minutes = [budgets[index - 1].minutes / appearances.get(index, 1) for index in topics]
         total = sum(minutes)
-        sessions = max(1, round(total / slot_minutes))
+        sessions = wanted.get(position, 1)
         if sessions == 1:
             fitted.append(item)
             continue
@@ -436,6 +450,65 @@ def fit_to_hours(draft: PlanDraft, budgets: list[TopicBudget],
         added += len(parts) - 1
     return draft.model_copy(update={"classes": fitted}), added
 
+
+def _sessions_per_group(draft, budgets: list[TopicBudget],
+                        appearances: dict[int, int],
+                        slot_minutes: int) -> dict[int, int]:
+    """Share the printed hours out across the model's lecture groups.
+
+    Returns `{position in draft.classes: number of classes}` for lecture groups
+    only. Every group gets at least one class — a group the model made is a
+    group the teacher will teach — and the rest of the budget goes by largest
+    remainder, so the classes sum to the hours the syllabus prints.
+
+    When the model returns more groups than the budget has classes, each still
+    gets its one and the total exceeds the budget. That is a real overshoot
+    rather than a rounding artefact, and `propose_plan` says so.
+    """
+    shares: dict[int, float] = {}
+    for position, item in enumerate(draft.classes):
+        if item.kind != "lecture":
+            continue
+        topics = [index for index in item.topics if 1 <= index <= len(budgets)]
+        if not topics:
+            continue
+        shares[position] = sum(
+            budgets[index - 1].minutes / appearances.get(index, 1)
+            for index in topics)
+
+    if not shares:
+        return {}
+
+    # The same definition `propose_plan` uses for the whole budget: whole class
+    # slots are the only unit a timetable has, so the hours are rounded up to
+    # the slots that hold them.
+    budget = max(len(shares), math.ceil(sum(shares.values()) / slot_minutes))
+
+    # Hamilton's method. Each group takes the whole classes its minutes pay
+    # for, then the classes still unallocated go to the groups with the largest
+    # unpaid fraction, so the total is the budget exactly.
+    counts = {position: max(1, int(minutes // slot_minutes))
+              for position, minutes in shares.items()}
+    left = budget - sum(counts.values())
+    if left > 0:
+        order = sorted(
+            shares,
+            # Largest unpaid fraction first; ties go to the earlier group, so
+            # the extra class lands at the start of the course rather than
+            # wherever the sort happened to put it.
+            key=lambda position: (
+                shares[position] - counts[position] * slot_minutes, -position),
+            reverse=True)
+        index = 0
+        while left > 0 and order:
+            counts[order[index % len(order)]] += 1
+            index += 1
+            left -= 1
+    elif left < 0:
+        # More groups than classes: every group still gets its one, and the
+        # overshoot is real rather than a rounding artefact.
+        pass
+    return counts
 
 def _unit_title(budgets: list[TopicBudget], unit_id) -> str:
     for topic in budgets:

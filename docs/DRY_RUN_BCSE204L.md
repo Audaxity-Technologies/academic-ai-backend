@@ -102,7 +102,7 @@ is the delivery dashboard working exactly as intended.
 
 ## Findings
 
-### 1. `courses.code` is unique across the whole platform — blocker
+### 1. `courses.code` is unique across the whole platform — **fixed**
 
 `ix_courses_code` is a **globally unique index**. Creating this course as
 `BCSE204L` was refused: another account already owns that code.
@@ -118,7 +118,7 @@ something a real teacher would invent.
 
 **Fix:** make the code unique per institution, not globally.
 
-### 2. No API puts a person into an institution — blocker
+### 2. No API puts a person into an institution — **fixed**
 
 `POST /institutions` creates one membership: the creator's, as owner. **Nothing
 else in the API ever creates a membership.** Role assignment explicitly requires
@@ -140,7 +140,7 @@ data was seeded directly into the database.
 four `institution_memberships` rows by hand to continue, and that is the only
 hand-written data in this run.
 
-### 3. A real syllabus cannot be confirmed as parsed
+### 3. A real syllabus could not be confirmed as parsed — **fixed**
 
 Module 8 of this syllabus is *Contemporary Issues, 2 hours* — with no topics
 listed, which is normal for VIT: it is a guest-lecture slot. The parser read it
@@ -152,38 +152,54 @@ Then confirmation was refused:
 409  {"detail":"Every unit must have at least one topic before confirmation."}
 ```
 
-A teacher uploading their own official syllabus is stopped, and must invent a
-topic for a module that deliberately has none. I did exactly that — added a
-topic called "Contemporary Issues" to the module called "Contemporary Issues" —
-and confirmation then succeeded.
+A teacher uploading their own official syllabus was stopped, and had to invent
+a topic for a module that deliberately has none. During the run I did exactly
+that — added a topic called "Contemporary Issues" to the module called
+"Contemporary Issues" — to get past it.
 
-Worse, the preview reported `needs_review: false` while the same response
-carried four warnings. The document says it is fine and then refuses itself.
+**Fixed.** A unit with no topics is allowed: a module with nothing listed has
+nothing to cover, coverage counts the topics that exist, and this one
+contributes none. A syllabus with *no topics at all* is still refused, in
+different words, because there is then nothing to teach against.
 
-**Fix:** allow a unit with no topics, or make the preview say plainly that this
-will block confirmation and offer the one-click fix.
+Proven by uploading the same PDF again and confirming it untouched:
 
-### 4. The plan allocates 53 hours for a 45-hour syllabus
+```
+parse   -> 8 units, 21 topics, needs_review: True
+confirm -> 200  CONFIRMED
+```
+
+### 4. The plan allocated more hours than the syllabus prints — **fixed**
 
 The plan's own first assumption:
 
 > "Every duration here comes from the hours printed in the syllabus."
 
-The arithmetic disagrees:
+The arithmetic disagreed. 53 classes came back, and my first reading called all
+53 an overshoot — wrong: 5 of them are revision and assessment, which are
+legitimately extra. The real overshoot was **48 lecture classes (2880 minutes)
+against a 2700-minute budget** — three phantom hours, which is three classes a
+teacher is told to find.
 
-| | |
-| --- | --- |
-| `basis.total_minutes` | 2700 (45 hours — correct) |
-| Sum of `duration_minutes` across the 53 classes | **3180 (53 hours)** |
-| Durations used | 60 minutes × 53, with no exceptions |
+The cause was in `fit_to_hours`: `sessions = max(1, round(total / slot_minutes))`
+rounded every lecture group on its own, and the roundings added up.
 
-The cause is in `fit_to_hours`: `sessions = max(1, round(total / slot_minutes))`.
-Every lecture group gets at least one whole class and its share is rounded, so a
-group needing 36 minutes becomes a 60-minute class. 36 of the 53 sessions are
-split parts, each a full hour. The split *adds* time rather than fitting to it.
+**Fixed.** The budget is now shared across the groups by largest remainder:
+each takes the whole classes its minutes pay for, and the classes still
+unallocated go to the groups with the largest unpaid fraction, so the total is
+the budget. A group the model made always keeps at least one class, and when
+there are more groups than classes the overshoot is real and is reported.
 
-This is not cosmetic: the 8 extra hours are why the plan then reports the term
-is too short, and tells the teacher to extend the term or add a class a week.
+Proven on the same syllabus:
+
+```
+LECTURE CLASSES: 43 | minutes: 2580
+budget:          2580 min = 43 slots
+```
+
+Exactly its budget. It also removed a false warning: the old plan told the
+teacher the term was too short and to extend it or add a class a week. Those
+phantom hours were the only reason it did not fit.
 
 ### 5. "The last 4 sessions have no date" — 5 have no date
 
@@ -245,6 +261,14 @@ Recorded because they are the reason to crosscheck rather than skim.
   coverage. It does not: they are nested under `plan`, `syllabus` and `coverage`
   and all correct — an approved 53-class plan, 22 topics, 0% covered, next class
   4 January.
+- **I reported that the preview said `needs_review: false` while carrying four
+  warnings.** It did not. `parsing_report.needs_review` was **true**; the
+  `false` I quoted was `hierarchy.needs_review`, the model's own assessment of
+  its extraction, which is a different field. The document did flag itself for
+  review.
+- **I called the whole 53-class plan an overshoot.** Five of those classes are
+  revision and assessment and are properly additional; the overshoot was three
+  lecture classes, not eight.
 
 ### 9. A partly-covered module reads as fully taught
 

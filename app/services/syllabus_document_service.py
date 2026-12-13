@@ -167,8 +167,20 @@ class SyllabusDocumentService:
             raise ValueError("Parse and review the syllabus before confirming it.")
         hierarchy = SyllabusHierarchy.model_validate(document.hierarchy)
         _, topics, _ = inspect_hierarchy(hierarchy, document.parsing_report["pages_processed"])
-        if not topics or any(not unit.topics for unit in hierarchy.units):
-            raise ValueError("Every unit must have at least one topic before confirmation.")
+        if not topics:
+            raise ValueError(
+                "This syllabus has no topics to teach against. Review the "
+                "draft and add them, or upload a different document.")
+        # A unit with no topics is allowed, because real syllabi have them.
+        # BCSE204L's module 8 is "Contemporary Issues, 2 hours" with nothing
+        # listed under it — a guest-lecture slot, printed exactly that way. The
+        # parser read it correctly and then the confirmation refused it, so a
+        # teacher uploading their own official document was stopped and had to
+        # invent a topic for a module that deliberately has none.
+        #
+        # A module with no topics simply has no topics to cover: coverage
+        # counts the topics that exist, and this one contributes none. That is
+        # the honest reading, and it is what the syllabus says.
         return hierarchy
 
     def confirm(self, document):
