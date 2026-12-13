@@ -291,6 +291,63 @@ def retry_lecture(
     return _queued(lecture, lecture.planned_class_id)
 
 
+NOTHING_TO_REMAKE = (
+    "This lecture has no transcript stored, so its notes cannot be made again."
+)
+STILL_RUNNING = "This lecture is still being processed. Wait for it to finish."
+ALREADY_APPROVED = (
+    "These notes are approved and students are reading them. Move them back to draft "
+    "first if you want them made again."
+)
+
+
+@router.post("/{lecture_id}/notes/regenerate", status_code=202)
+def regenerate_notes(
+    lecture_id: UUID,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Write this lecture's notes again from the transcript already stored.
+
+    `retry` exists for a lecture that failed. This is for one that succeeded and
+    produced notes the teacher does not want to publish — the note generator was
+    improved, or the first pass read the class badly. The recording is not touched
+    and the transcript is not made again, so this costs one model call rather than
+    a re-transcription, and the teacher's own transcript edits survive it.
+
+    Approved notes are never replaced: approval is the teacher's signature and
+    students read from it. Unapprove first.
+    """
+    lecture = db.get(Lecture, lecture_id)
+    if lecture is None:
+        raise HTTPException(status_code=404, detail="Lecture not found")
+    CourseService(db).get_course(lecture.course_id, current_user)
+    reclaim_if_orphaned(db, lecture)
+
+    if lecture.status == LectureStatus.PROCESSING:
+        raise HTTPException(status_code=409, detail=STILL_RUNNING)
+    if lecture.transcript is None:
+        raise HTTPException(status_code=409, detail=NOTHING_TO_REMAKE)
+
+    note = db.scalar(select(Note).where(Note.lecture_id == lecture_id))
+    if note is not None and note.status == NoteStatus.APPROVED:
+        raise HTTPException(status_code=409, detail=ALREADY_APPROVED)
+
+    # The same guard the retry path uses: two clicks must not start two runs.
+    claim_key = hold(lecture.course_id, f"regenerate:{lecture.id}")
+    try:
+        lecture.status = LectureStatus.PROCESSING
+        lecture.processing_error = None
+        db.commit()
+    except Exception:
+        db.rollback()
+        release(claim_key)
+        raise
+    enqueue_lecture(background_tasks, lecture.id, claim_key)
+    return _queued(lecture, lecture.planned_class_id)
+
+
 @router.get("/", response_model=list[LectureResponse])
 def list_lectures(
     course_id: UUID,

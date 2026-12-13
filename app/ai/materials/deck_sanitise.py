@@ -8,13 +8,26 @@ as `"5"`. Each such failure cost a repair call, and on an 8,000-token-per-minute
 a repair call is a minute of the teacher's wait.
 
 So the unambiguous ones are fixed here, deterministically, and only problems with
-the *content* — an ER diagram with no keys, a definition too long for the slide, an
-edge to a node that does not exist — go back to the model.
+the *content* — an ER diagram with no keys, an edge to a node that does not exist —
+go back to the model.
 
-Nothing here invents content. It renames, coerces types and drops values that are
-empty. A field it cannot interpret is left alone for the validator to reject.
+Over-long text used to go back to the model too, and that was wrong. A real deck for
+"Greedy and Divide and Conquer" was thrown away twice over one heading of 72
+characters against a cap of 70, and again over six headings of 71 to 78 — fifteen
+finished slides discarded, two minutes of a teacher's wait, and a dead end, because
+retrying produces headings of natural length again. The caps exist so a slide can be
+read from the back row, and `fit_to_schema` enforces them by trimming at a word
+boundary, which is what a designer would do. Every trim is recorded for the teacher.
+
+Nothing here invents content. It renames, coerces types, drops values that are empty
+and shortens values that are too long. A field it cannot interpret is left alone for
+the validator to reject.
 """
 import re
+import types
+import typing
+
+from pydantic import BaseModel
 
 STAGES = {
     "open", "motivate", "prerequisite", "define", "explain", "visualise", "example",
@@ -220,6 +233,85 @@ def table(value):
     return value
 
 
+# The item keys each list field's entries carry, when they are objects rather than
+# plain strings. Used to tell "one entry sent unwrapped" from "a mapping of entries".
+ITEM_KEYS = {
+    "steps": {"title", "detail"},
+    "misconceptions": {"belief", "reality"},
+    "agenda": {"label", "minutes"},
+}
+
+
+# A text value inside an object the model wrapped when the schema wanted a string.
+TEXT_KEYS = ("text", "question", "point", "title", "label", "value", "content")
+
+
+def _flatten_text(value) -> str | None:
+    """The string inside a value the model wrapped in a list or an object."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        for key in TEXT_KEYS:
+            if isinstance(value.get(key), str) and value[key].strip():
+                return value[key]
+        return None
+    if isinstance(value, list):
+        parts = [_flatten_text(v) for v in value]
+        kept = [p for p in parts if p]
+        return " ".join(kept) if kept else None
+    return None
+
+
+def _as_step(value, title_cap: int = 48) -> dict | None:
+    """A step the model wrote as one string, split into the schema's two fields.
+
+    "Compute the midpoint: m = (lo + hi) // 2" is a title and a detail written as
+    one sentence. Splitting on the punctuation the model itself used keeps every
+    word, where trimming to the title's cap would throw half of it away.
+    """
+    if isinstance(value, dict):
+        return value
+    text = _flatten_text(value)
+    if not text:
+        return None
+    text = text.strip()
+    if len(text) <= title_cap:
+        return {"title": text, "detail": None}
+    for mark in (": ", " - ", " \u2014 ", ". "):
+        head, sep, tail = text.partition(mark)
+        if sep and len(head) <= title_cap and tail.strip():
+            return {"title": head.strip(), "detail": tail.strip()}
+    cut = text[:title_cap].rsplit(" ", 1)[0] or text[:title_cap]
+    return {"title": cut.strip(), "detail": text[len(cut):].strip() or None}
+
+
+def _as_list(name: str, value: dict) -> list:
+    """Reshape a list field the model sent as an object.
+
+    Two shapes turn up from real output, and both are the same content in the wrong
+    container, so neither needs a repair call:
+
+        "agenda": {"label": "Recap", "minutes": 5}      -> one entry, unwrapped
+        "agenda": {"Recap": 5, "Worked example": 20}    -> a mapping of entries
+
+    Anything else is left alone for the validator. Nothing is invented: a mapping
+    becomes entries only for `agenda`, where the schema's two fields say plainly
+    what the key and the value are.
+    """
+    keys = ITEM_KEYS.get(name, set())
+    if keys and keys & set(value):
+        return [value]
+    if name == "agenda" and value and all(
+            isinstance(v, (int, float, str)) for v in value.values()):
+        return [{"label": label, "minutes": minutes}
+                for label, minutes in value.items() if not _empty(label)]
+    if name in ("points", "questions") and value and all(
+            isinstance(v, str) for v in value.values()):
+        # {"1": "...", "2": "..."} — a list the model numbered by hand.
+        return [v for _, v in sorted(value.items()) if not _empty(v)]
+    return value
+
+
 def slide(item: dict) -> dict:
     """Normalise one slide dict in place and return it."""
     if "id" in item:
@@ -235,8 +327,23 @@ def slide(item: dict) -> dict:
             item[name] = []
         elif isinstance(value, str):
             item[name] = [value] if value.strip() else []
+        elif isinstance(value, dict):
+            item[name] = _as_list(name, value)
         elif isinstance(value, list):
             item[name] = [v for v in value if not _empty(v)]
+
+    # Each of these turned up in real output and cost a repair call: steps written
+    # as plain sentences, a question wrapped in an object, speaker notes returned
+    # as a list of paragraphs. The content is right; only the container is wrong.
+    item["steps"] = [s for s in (_as_step(v) for v in item.get("steps") or []) if s]
+    for name in ("points", "questions"):
+        flattened = [_flatten_text(v) for v in item.get(name) or []]
+        item[name] = [v for v in flattened if v and v.strip()]
+    if not isinstance(item.get("speaker_notes"), (str, type(None))):
+        joined = _flatten_text(item["speaker_notes"])
+        if joined:
+            item["speaker_notes"] = joined
+
     for name in TEXT_FIELDS:
         if _empty(item.get(name)):
             item[name] = None
@@ -281,3 +388,103 @@ def outline(raw: dict) -> dict:
             if _empty(item.get(name)):
                 item[name] = None
     return raw
+
+
+# ---- fitting text to the caps the slide can actually show ----------------------
+
+ELLIPSIS = "\u2026"
+
+
+def _unwrap(annotation):
+    """The real type behind `X | None`, and the metadata carried with it."""
+    meta = list(getattr(annotation, "__metadata__", ()))
+    if meta:
+        annotation = typing.get_args(annotation)[0]
+    origin = typing.get_origin(annotation)
+    if origin in (typing.Union, types.UnionType):
+        for arg in typing.get_args(annotation):
+            if arg is type(None):
+                continue
+            inner, inner_meta = _unwrap(arg)
+            return inner, meta + inner_meta
+    return annotation, meta
+
+
+def _cap(metadata) -> int | None:
+    for entry in metadata:
+        limit = getattr(entry, "max_length", None)
+        if limit:
+            return limit
+    return None
+
+
+def _shorten(value: str, limit: int) -> str:
+    """Trim to `limit` at a word boundary, marking that something was cut.
+
+    The mark matters: a teacher reading "...the maximum subarray sum in linear" needs
+    to see that the sentence was cut rather than written that way.
+    """
+    value = value.strip()
+    if len(value) <= limit:
+        return value
+    cut = value[: limit - 1].rstrip()
+    spaced = cut.rsplit(" ", 1)[0] if " " in cut[limit // 2:] else cut
+    return (spaced.rstrip(" ,;:-") or cut) + ELLIPSIS
+
+
+def _fit(value, annotation, metadata, trail: str, trims: list[str]):
+    inner, meta = _unwrap(annotation)
+    meta = list(metadata) + meta
+    if isinstance(value, str):
+        limit = _cap(meta)
+        if limit and len(value.strip()) > limit:
+            trims.append(f"{trail} shortened from {len(value.strip())} to {limit} "
+                         "characters")
+            return _shorten(value, limit)
+        return value
+    if isinstance(value, list):
+        limit = _cap(meta)
+        args = typing.get_args(inner)
+        item_type = args[0] if args else None
+        fitted = [
+            _fit(item, item_type, (), f"{trail}[{i}]", trims) if item_type else item
+            for i, item in enumerate(value)
+        ]
+        if limit and len(fitted) > limit:
+            trims.append(f"{trail} cut from {len(fitted)} to {limit} entries")
+            fitted = fitted[:limit]
+        return fitted
+    if isinstance(value, dict) and isinstance(inner, type) \
+            and issubclass(inner, BaseModel):
+        return fit_to_schema(value, inner, trail, trims)
+    return value
+
+
+def fit_to_schema(data: dict, model: type[BaseModel], trail: str = "",
+                  trims: list[str] | None = None) -> dict:
+    """Shorten any text or list in `data` that exceeds what `model` allows.
+
+    The caps are read from the schema itself, so they cannot drift out of step with
+    it. Only fields the model declares are touched; anything else is left for the
+    validator, which is still the thing that decides what is valid.
+    """
+    if trims is None:
+        trims = []
+    if not isinstance(data, dict):
+        return data
+    for name, field in model.model_fields.items():
+        if name not in data or data[name] is None:
+            continue
+        where = f"{trail}.{name}" if trail else name
+        data[name] = _fit(data[name], field.annotation, field.metadata, where, trims)
+    return data
+
+
+def fit_slides(raw: dict, model: type[BaseModel]) -> list[str]:
+    """Fit every slide in an outline or plan. Returns what was shortened."""
+    trims: list[str] = []
+    for item in raw.get("slides") or []:
+        if isinstance(item, dict):
+            where = f"slide {item.get('id', '?')}"
+            fit_to_schema(item, model, where, trims)
+    return trims

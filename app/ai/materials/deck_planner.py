@@ -25,7 +25,7 @@ from app.ai.materials import deck_sanitise
 from app.ai.materials.deck_prompts import (
     OUTLINE_PROMPT, PROMPT_VERSION, REPAIR_SUFFIX, detail_prompt,
 )
-from app.schemas.deck import DeckOutline, DeckPlan, PlanSlide
+from app.schemas.deck import DeckOutline, DeckPlan, OutlineSlide, PlanSlide
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +282,21 @@ class _Caller:
         }
 
 
+def _record_trims(trims: list[str], notes: list[str]) -> None:
+    """Tell the teacher what was shortened, without burying the real notes.
+
+    A deck that trimmed thirty labels is worth one line, not thirty: the teacher
+    needs to know that trimming happened and where to look, not a catalogue.
+    """
+    if not trims:
+        return
+    logger.info("Deck text fitted to the slide: %s", trims)
+    shown = trims[:3]
+    more = f", and {len(trims) - 3} more" if len(trims) > 3 else ""
+    notes.append("Text too long for a slide was shortened: "
+                 + "; ".join(shown) + more + ".")
+
+
 def _outline(call: _Caller, context: str, duration: int, topic_count: int,
              has_previous: bool, notes: list[str]) -> DeckOutline:
     base = OUTLINE_PROMPT.format(duration=duration, slide_budget=slide_budget(duration),
@@ -289,8 +304,9 @@ def _outline(call: _Caller, context: str, duration: int, topic_count: int,
     prompt = base
     for attempt in (1, 2):
         try:
-            outline = DeckOutline.model_validate(deck_sanitise.outline(
-                call(prompt, OUTLINE_TIMEOUT, OUTLINE_CAP)))
+            raw = deck_sanitise.outline(call(prompt, OUTLINE_TIMEOUT, OUTLINE_CAP))
+            _record_trims(deck_sanitise.fit_slides(raw, OutlineSlide), notes)
+            outline = DeckOutline.model_validate(raw)
         except (ValidationError, ValueError) as exc:
             problems = (_problems(exc) if isinstance(exc, ValidationError)
                         else [str(exc)])
@@ -357,7 +373,8 @@ def _batches(outline: DeckOutline, outline_text: str, context: str
     return batches
 
 
-def _details(call: _Caller, context: str, outline: DeckOutline) -> list[PlanSlide]:
+def _details(call: _Caller, context: str, outline: DeckOutline,
+             notes: list[str]) -> list[PlanSlide]:
     """Write every slide in token-sized batches.
 
     A repair asks only for the slides that failed; the ones that validated are kept.
@@ -403,6 +420,10 @@ def _details(call: _Caller, context: str, outline: DeckOutline) -> list[PlanSlid
                                 topic=agreed.topic, minutes=agreed.minutes,
                                 objective=item.get("objective") or agreed.objective)
                     try:
+                        trims: list[str] = []
+                        deck_sanitise.fit_to_schema(item, PlanSlide,
+                                                    f"slide {slide_id}", trims)
+                        _record_trims(trims, notes)
                         done[slide_id] = PlanSlide.model_validate(item)
                     except ValidationError as exc:
                         problems.extend(f"slide {slide_id}: {p}"
@@ -434,7 +455,7 @@ def plan_deck(context: str, topics, duration: int, has_previous: bool,
     grounded = context + "\n\n" + topic_index(topics)
 
     outline = _outline(call, grounded, duration, len(topics), has_previous, notes)
-    slides = _details(call, grounded, outline)
+    slides = _details(call, grounded, outline, notes)
 
     planned_total = sum(s.minutes for s in slides)
     fitted = normalise_minutes([s.minutes for s in slides],

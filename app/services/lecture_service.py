@@ -10,6 +10,11 @@ from app.repositories.lecture_repository import LectureRepository
 from app.repositories.note_repository import NoteRepository
 from app.repositories.transcript_repository import TranscriptRepository
 
+APPROVED_NOTE_KEPT = (
+    "These notes have already been approved, so they were not replaced. "
+    "Move them back to draft first if you want them made again."
+)
+
 
 class LectureService:
     def __init__(self, db: Session):
@@ -72,17 +77,34 @@ class LectureService:
         pdf_path: str | None = None,
         html_path: str | None = None,
     ) -> Note:
+        """Save the lecture's note, replacing a draft that is already there.
 
-        note = Note(
-            lecture_id=lecture.id,
-            title=title,
-            content=content,
-            pdf_path=pdf_path,
-            html_path=html_path,
-            status=NoteStatus.DRAFT,
-        )
+        A lecture has one note. Regenerating used to insert a second row, and
+        `get_by_lecture` has no ordering, so which of the two the teacher saw was
+        decided by the database. An approved note is never replaced here: approval
+        is the teacher's signature, and students read from it.
+        """
+        existing = self.note_repository.get_by_lecture(lecture.id)
+        if existing is not None and existing.status == NoteStatus.APPROVED:
+            raise ValueError(APPROVED_NOTE_KEPT)
 
-        self.note_repository.create(note)
+        if existing is not None:
+            existing.title = title
+            existing.content = content
+            existing.pdf_path = pdf_path
+            existing.html_path = html_path
+            existing.status = NoteStatus.DRAFT
+            note = existing
+        else:
+            note = Note(
+                lecture_id=lecture.id,
+                title=title,
+                content=content,
+                pdf_path=pdf_path,
+                html_path=html_path,
+                status=NoteStatus.DRAFT,
+            )
+            self.note_repository.create(note)
 
         lecture.pdf_path = pdf_path
         lecture.html_path = html_path

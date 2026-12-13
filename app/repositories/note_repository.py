@@ -23,7 +23,13 @@ class NoteRepository:
         return self.db.scalar(stmt)
 
     def get_by_lecture(self, lecture_id: UUID) -> Note | None:
-        stmt = select(Note).where(Note.lecture_id == lecture_id)
+        """The lecture's note. Newest first, so a duplicate left by an older
+        version of `save_note` resolves to the one the teacher last generated
+        rather than to whichever row the database happened to return."""
+        stmt = (select(Note)
+                .where(Note.lecture_id == lecture_id)
+                .order_by(Note.created_at.desc())
+                .limit(1))
         return self.db.scalar(stmt)
 
     def get_by_course(self, course_id: UUID) -> list[Note]:
