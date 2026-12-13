@@ -44,12 +44,15 @@ class CourseService:
     ) -> Course:
         if teacher.role != UserRole.TEACHER:
             raise HTTPException(status_code=403, detail="Only teachers can create courses")
-        existing_course = self.repo.get_by_code(data.code)
+        # A new course belongs to no institution until one adopts it, so the
+        # scope that owns the code is the teacher's own set of courses.
+        existing_course = self.repo.get_by_code_in_scope(
+            data.code, institution_id=None, teacher_id=teacher.id)
 
         if existing_course:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Course code already exists",
+                detail="You already have a course with this code",
             )
 
         course = Course(
@@ -246,12 +249,18 @@ class CourseService:
         course = self.get_course(course_id, teacher)
 
         if data.code is not None and data.code != course.code:
-            existing_course = self.repo.get_by_code(data.code)
+            existing_course = self.repo.get_by_code_in_scope(
+                data.code,
+                institution_id=getattr(course, "institution_id", None),
+                teacher_id=course.teacher_id)
 
             if existing_course and existing_course.id != course.id:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Course code already exists",
+                    detail=("Another course in this institution already uses "
+                            "this code"
+                            if getattr(course, "institution_id", None)
+                            else "You already have a course with this code"),
                 )
 
         if data.name is not None:

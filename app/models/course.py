@@ -54,9 +54,16 @@ class Course(Base):
         nullable=False,
     )
 
+    # Not globally unique. Every Indian university uses the same AICTE-style
+    # codes, so a platform-wide unique index meant the second institution to
+    # sign up could not create BCSE204L, CSE1001 or MAT1011 — the code was
+    # already taken by a stranger, and the refusal said only "Course code
+    # already exists". Uniqueness belongs inside an institution, and for a
+    # teacher working outside one, inside their own set of courses. Both are
+    # partial unique indexes in the migration, because a composite index on
+    # (institution_id, code) would treat NULL institutions as all distinct.
     code: Mapped[str] = mapped_column(
         String(100),
-        unique=True,
         nullable=False,
         index=True,
     )

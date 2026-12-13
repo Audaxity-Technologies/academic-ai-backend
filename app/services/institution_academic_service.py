@@ -77,6 +77,22 @@ def attach_course(db, context, course_id: UUID, group_id: UUID | None) -> Course
         # as not found rather than confirming the course exists elsewhere.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found")
 
+    # A course code is unique inside an institution. Two independent courses
+    # may share one — that is now allowed — so adopting the second of them has
+    # to be refused in words rather than as a database error.
+    if course.institution_id is None:
+        clash = db.scalar(
+            select(Course).where(
+                Course.institution_id == context.institution_id,
+                Course.code == course.code,
+                Course.id != course.id))
+        if clash is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f'This institution already has a course with the code '
+                f'"{course.code}" ({clash.name}). Change one of the codes '
+                f'before adding this course.')
+
     if group_id is None:
         course.institution_id = context.institution_id
         course.academic_group_id = None
