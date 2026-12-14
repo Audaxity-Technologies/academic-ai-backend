@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pitching Minutes to teachers</title>
+<meta name="claude:search" content="A presenter's kit for pitching Minutes, a classroom recording product, to a room of teachers. Holds a timed spoken script matched to a ten-scene demo film, a click-by-click runbook for the live demo on the Design and Analysis of Algorithms course, answers to the objections teachers raise, the verified numbers to quote, and a list of claims not to make. Laid out like a printed running order you read from a phone while presenting." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+/* A running order, read off a phone in a dim room while standing up.
+   Light by default because that is what a printed sheet is; the cue column on
+   the left is the structural device, and it carries real timings. */
+:root {
+  --ink:      #06233f;
+  --paper:    #f4f1ec;
+  --card:     #ffffff;
+  --rule:     rgba(6,35,63,0.14);
+  --quiet:    rgba(6,35,63,0.62);
+  --accent:   #1b5fb8;
+  --warn:     #a8531a;
+  --good:     #1f7a6c;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Serif 4", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #eceae5;
+    --paper: #0d1b2a;
+    --card: #142637;
+    --rule: rgba(236,234,229,0.16);
+    --quiet: rgba(236,234,229,0.62);
+    --accent: #79a6fc;
+    --warn: #e0a05c;
+    --good: #5bc0ae;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --ink: #eceae5;
+  --paper: #0d1b2a;
+  --card: #142637;
+  --rule: rgba(236,234,229,0.16);
+  --quiet: rgba(236,234,229,0.62);
+  --accent: #79a6fc;
+  --warn: #e0a05c;
+  --good: #5bc0ae;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.wrap {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 56px) clamp(16px, 4vw, 40px) 90px;
+}
+
+header { border-bottom: 2px solid var(--ink); padding-bottom: 18px; margin-bottom: 30px; }
+
+h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.9rem, 5vw, 2.9rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+  text-wrap: balance;
+}
+
+header p { margin: 0; color: var(--quiet); font-size: 1.02rem; }
+
+h2 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.2rem, 2.6vw, 1.55rem);
+  letter-spacing: -0.01em;
+  margin: 46px 0 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+h2:first-of-type { border-top: 0; padding-top: 0; }
+
+h2 + .note { margin-top: 0; color: var(--quiet); }
+
+h3 {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1.02rem;
+  margin: 26px 0 6px;
+}
+
+p { margin: 0 0 14px; max-width: 66ch; }
+
+.note { font-size: 0.94rem; }
+
+/* ---- the running order ---- */
+
+.cue {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 0 20px;
+  border-top: 1px solid var(--rule);
+  padding: 16px 0 6px;
+}
+
+.cue:first-of-type { border-top: 0; }
+
+.cue > .when {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--quiet);
+  padding-top: 4px;
+}
+
+.cue > .when b {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cue h3 { margin-top: 0; }
+
+.say {
+  font-size: 1.04rem;
+  border-left: 3px solid var(--accent);
+  padding: 2px 0 2px 16px;
+  margin: 0 0 12px;
+  max-width: 62ch;
+}
+
+.say em { font-style: italic; }
+
+.do {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--quiet);
+  margin: 0 0 10px;
+}
+
+.do b { color: var(--ink); font-weight: 600; }
+
+/* ---- blocks ---- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin: 0 0 16px;
+}
+
+.card.warn { border-left: 4px solid var(--warn); }
+.card.good { border-left: 4px solid var(--good); }
+
+.card h3 { margin-top: 0; }
+
+.card p:last-child { margin-bottom: 0; }
+
+ul, ol { max-width: 66ch; padding-left: 1.2em; margin: 0 0 14px; }
+
+li { margin-bottom: 7px; }
+
+table { border-collapse: collapse; width: 100%; max-width: 66ch; margin: 0 0 18px; font-size: 0.95rem; }
+
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+
+th { font-family: var(--display); font-weight: 600; font-size: 0.86rem; }
+
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+a { color: var(--accent); }
+
+.q {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1.02rem;
+  margin: 24px 0 6px;
+}
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+
+.toc a {
+  text-decoration: none;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 4px 12px;
+  color: var(--ink);
+}
+
+.toc a:hover { border-color: var(--accent); color: var(--accent); }
+
+@media (max-width: 560px) {
+  .cue { grid-template-columns: 1fr; gap: 4px; }
+  .cue > .when { padding-top: 0; }
+  .cue > .when b { display: inline; margin-right: 8px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Pitching Minutes to teachers</h1>
+  <p>Running order, script and demo path &middot; 14 December</p>
+</header>
+
+<ul class="toc">
+  <li><a href="#short">If you get 90 seconds</a></li>
+  <li><a href="#script">The script</a></li>
+  <li><a href="#demo">The live demo</a></li>
+  <li><a href="#objections">What they will ask</a></li>
+  <li><a href="#numbers">Numbers you can quote</a></li>
+  <li><a href="#never">Do not claim</a></li>
+</ul>
+
+<h2 id="short">If you get 90 seconds</h2>
+<p class="note">Lift doors, corridor, a head who is already walking away.</p>
+
+<div class="card">
+  <p class="say">
+    <em>You teach the class. Minutes writes it up.</em>
+  </p>
+  <p class="say">
+    <em>Record the hour on your phone. It turns your explanation into notes,
+    in your words, and shows them to you as a draft. Nothing reaches a student
+    until you approve it. Then the absent ones can read exactly what they
+    missed, and ask a tutor that answers only from your notes.</em>
+  </p>
+  <p class="say">
+    <em>Give me your syllabus PDF and I will have your whole term planned
+    before you finish your tea.</em>
+  </p>
+</div>
+
+<h2 id="script">The script</h2>
+<p class="note">
+  Timed to the film. Ten scenes, about three minutes if it runs on its own —
+  but <strong>press space to pause</strong> and talk over it. The scene stays
+  up. Total with your words: eight to ten minutes.
+</p>
+
+<div class="cue">
+  <div class="when"><b>0:00</b>11 s<br />Scene 1</div>
+  <div>
+    <h3>Open on the evening, not the product</h3>
+    <p class="say"><em>Hands up &mdash; who has written up a class after nine
+      at night this week?</em></p>
+    <p class="do"><b>Wait for the hands.</b> Let it land. Do not fill it.</p>
+    <p class="say"><em>That hour is the one I want to give you back. Not the
+      teaching. The hour after the teaching.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>0:11</b>15 s<br />Scene 2</div>
+  <div>
+    <h3>Their syllabus, not your software</h3>
+    <p class="say"><em>This is a real syllabus. Three pages, the one the
+      university sends. I did not type any of this in &mdash; I uploaded the
+      PDF.</em></p>
+    <p class="say"><em>Eight modules, twenty-one topics, forty-five hours.
+      Every hour count is the one printed on the page. Look at module eight
+      &mdash; it has no topics, because the syllabus leaves it open. It did not
+      invent any.</em></p>
+    <p class="do">If someone has their own syllabus on them, <b>offer to run
+      it live at the end.</b> That single moment sells more than the rest of
+      the talk.</p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>0:26</b>15 s<br />Scene 3</div>
+  <div>
+    <h3>The term</h3>
+    <p class="say"><em>Tell it your timetable &mdash; three classes a week,
+      sixty minutes, January to April. It gives you forty-three classes, each
+      with a date, a topic and objectives.</em></p>
+    <p class="say"><em>You edit it. You approve it. It is a draft until you say
+      otherwise.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>0:41</b>13 s<br />Scene 4</div>
+  <div>
+    <h3>Consent, before anyone asks</h3>
+    <p class="say"><em>Before the first recording it asks you to tell the
+      class. It will not record until you confirm you have. And a student under
+      eighteen needs a parent's consent before their questions are kept.</em></p>
+    <p class="do">Say this <b>before</b> a teacher raises it. Raised by you it
+      is a feature; raised by them it is a problem.</p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>0:54</b>22 s<br />Scene 5</div>
+  <div>
+    <h3>The heart of it &mdash; slow down here</h3>
+    <p class="do"><b>Pause the film on this scene.</b> This is the objection
+      every teacher has, answered before they say it.</p>
+    <p class="say"><em>Here is a two-minute class I recorded. A hundred and
+      thirteen words, rough, half-finished. And here is what it wrote.</em></p>
+    <p class="say"><em>A hundred and two words. Look at what is not there.
+      No greedy-choice property. No coin change. No textbook example I never
+      mentioned. It even says the instructor gave no further detail.</em></p>
+    <p class="say"><em>Because if it filled the gaps, a student would walk into
+      an exam believing I taught them something I did not. A short class makes
+      short notes. That is deliberate.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>1:16</b>12 s<br />Scene 6</div>
+  <div>
+    <h3>Your signature</h3>
+    <p class="say"><em>Everything arrives as a draft. You read it, fix what you
+      want, approve. Until you do, no student sees anything.</em></p>
+    <p class="say"><em>And once you have approved it, it will not be quietly
+      rewritten. Not by an update, not by me.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>1:28</b>18 s<br />Scene 7</div>
+  <div>
+    <h3>The student side</h3>
+    <p class="say"><em>Now the student who was absent on Tuesday opens
+      Tuesday. Not a recording to sit through &mdash; the notes.</em></p>
+    <p class="say"><em>And they can ask questions, typed or out loud. It
+      answers from your approved notes and tells them which class it came from.
+      If you did not teach it, it does not know it.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>1:46</b>18 s<br />Scene 8</div>
+  <div>
+    <h3>What it gives back to you</h3>
+    <p class="do"><b>The scene teachers remember.</b> Deliver it to the room,
+      not to the screen.</p>
+    <p class="say"><em>After three classes it marks dynamic programming as only
+      partly covered &mdash; because I never got to the travelling salesman
+      problem. Suffix trees, partly, because they got one sentence.</em></p>
+    <p class="say"><em>And this: you have moved on to module three, and
+      backtracking and branch and bound were left behind. Nothing is going to
+      bring you back to them. It tells you on the day, not in the last week of
+      term.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>2:04</b>13 s<br />Scene 9</div>
+  <div>
+    <h3>The department &mdash; handle carefully</h3>
+    <p class="do">In a room of teachers, <b>lead with what it is not.</b></p>
+    <p class="say"><em>Your head of department sees whether the plan is being
+      delivered. Not a score for you. Not how long you spoke. Whether the
+      syllabus is getting taught and students are getting the notes.</em></p>
+    <p class="say"><em>And it never guesses what a student has understood from
+      whether a class was held. It will not tell anyone a student is weak
+      because they were absent.</em></p>
+  </div>
+</div>
+
+<div class="cue">
+  <div class="when"><b>2:17</b>14 s<br />Scene 10</div>
+  <div>
+    <h3>Close on the cost to them</h3>
+    <p class="say"><em>One tap before the class. One after. Five minutes to
+      read the notes and approve them.</em></p>
+    <p class="say"><em>That is the whole ask. Everything else is yours
+      already &mdash; your explanation, your words, your approval.</em></p>
+    <p class="do"><b>Then stop talking.</b> Offer to run one of their syllabi
+      live.</p>
+  </div>
+</div>
+
+<h2 id="demo">The live demo</h2>
+
+<div class="card warn">
+  <h3>Before you start</h3>
+  <p>Open these two tabs and sign in to both, with the film ready on a third:</p>
+  <ul>
+    <li>Teacher &mdash; <code>vikram@dryrun.example</code></li>
+    <li>Student &mdash; <code>student1@dryrun.example</code></li>
+  </ul>
+  <p>Password for both: <code>DryRun!2026Pass</code>. Use the course
+    <strong>DRIT-BCSE204L</strong> &mdash; it is the one with a taught history.</p>
+</div>
+
+<h3>The path, in order</h3>
+<ol>
+  <li><strong>Teacher home.</strong> Point at <em>Waiting on you</em> first:
+    &ldquo;2 topics were left behind.&rdquo; Open with the thing that helps
+    them, not with a menu.</li>
+  <li><strong>Course &rarr; Syllabus.</strong> Eight modules, hours matching
+    the PDF. Ten seconds, no more.</li>
+  <li><strong>Teaching plan.</strong> Scroll the term strip, then expand one
+    module. Say: <em>eight modules, fifty-three classes, taught in thirteen
+    blocks</em> &mdash; and that Design Paradigms is taught in three separate
+    stretches, which they would never have spotted on paper.</li>
+  <li><strong>Classes &rarr; open class 1.</strong> Show the generated slides
+    and the teaching PDF sitting on the class.</li>
+  <li><strong>The notes.</strong> Open the recorded class and read two lines
+    aloud. This is the proof, so let them read it.</li>
+  <li><strong>Switch to the student tab.</strong> Revise &rarr; By module.
+    Module 1 taught, module 2 in progress.</li>
+  <li><strong>Ask the tutor</strong> one typed question and show the citation.</li>
+</ol>
+
+<div class="card warn">
+  <h3>Three things that can embarrass you</h3>
+  <p><strong>The free AI quota is exhausted.</strong> Generating new notes,
+    new slides or a new plan may fail on the spot. <strong>Do not generate
+    anything live.</strong> Everything in the path above already exists.</p>
+  <p><strong>Voice may not work.</strong> The spoken tutor runs on the quota
+    that is used up. Demo the typed tutor; describe the voice one.</p>
+  <p><strong>Recording a class live takes minutes to process.</strong> If you
+    want to show recording, start it at the beginning of the session and come
+    back to it at the end &mdash; or just show the result that is already there.</p>
+</div>
+
+<div class="card good">
+  <h3>If the internet dies</h3>
+  <p>The film runs entirely in the browser. Open it, press space, and talk.
+    It needs nothing but the page.</p>
+</div>
+
+<h2 id="objections">What they will ask</h2>
+
+<p class="q">&ldquo;Will it make things up?&rdquo;</p>
+<p>The honest answer, and the strongest one you have: <em>It used to. We found
+  it writing a formal property and two textbook problems I never mentioned, from
+  a two-minute class. We fixed it by removing the length target &mdash; the model
+  was padding to fill a word count. Now a short class makes short notes.</em>
+  Admitting the bug is more convincing than claiming perfection.</p>
+
+<p class="q">&ldquo;Is this to check up on us?&rdquo;</p>
+<p><em>The department sees whether the plan is being delivered. It does not
+  score you, time you, or rate your teaching. And it will never tell anyone a
+  student is weak because a class was missed &mdash; it refuses to guess
+  understanding from attendance.</em></p>
+
+<p class="q">&ldquo;Who owns the recording?&rdquo;</p>
+<p><em>The institution, and you can export or delete everything of yours at any
+  time. Recordings are deleted after ninety days by default; the notes stay.</em></p>
+
+<p class="q">&ldquo;My students will stop coming to class.&rdquo;</p>
+<p>Do not argue. <em>You may be right, and you would know better than me. What
+  I can tell you is it gives them the notes, not the lecture &mdash; there is no
+  video for them to watch instead of you.</em></p>
+
+<p class="q">&ldquo;I teach in Hindi and English mixed.&rdquo;</p>
+<p><em>It handles mixed speech &mdash; the class I showed you had Hindi in it.
+  It is not perfect at it, and I would want you to check the first few.</em></p>
+
+<p class="q">&ldquo;How much?&rdquo;</p>
+<p>If you have not set pricing, say so plainly: <em>We are talking to teachers
+  before we price it. What would make it obviously worth it to you?</em> That
+  question is worth more tomorrow than any number you invent tonight.</p>
+
+<h2 id="numbers">Numbers you can quote</h2>
+<p class="note">Every one of these was measured on the real syllabus. Nothing
+  here is rounded up.</p>
+
+<table>
+  <tr><th>Reading a 3-page syllabus</th><td class="num">20 s</td></tr>
+  <tr><th>Modules found / in the PDF</th><td class="num">8 / 8</td></tr>
+  <tr><th>Module titles exact</th><td class="num">8 of 8</td></tr>
+  <tr><th>Hours total / printed</th><td class="num">45.0 / 45</td></tr>
+  <tr><th>Classes planned for the term</th><td class="num">43 lectures + 4 revision + 1 assessment</td></tr>
+  <tr><th>Spoken words in the demo class</th><td class="num">113</td></tr>
+  <tr><th>Words in the notes it wrote</th><td class="num">102</td></tr>
+  <tr><th>Concepts added that were not taught</th><td class="num">0</td></tr>
+  <tr><th>Coverage after 3 classes</th><td class="num">6 covered, 2 partly</td></tr>
+  <tr><th>Topics correctly flagged as left behind</th><td class="num">2 of 2</td></tr>
+  <tr><th>Slides generated for one class</th><td class="num">16, with 4 diagrams</td></tr>
+</table>
+
+<h2 id="never">Do not claim</h2>
+<p class="note">Said tomorrow, each of these costs you the room later.</p>
+<ul>
+  <li><strong>Do not say it is live or in production.</strong> It runs on a
+    laptop today. Say &ldquo;this is working software, not a mockup&rdquo;
+    &mdash; which is true and is enough.</li>
+  <li><strong>Do not promise voice.</strong> It works and it is fast, but it
+    depends on a quota that is currently spent.</li>
+  <li><strong>Do not quote a number of schools or users.</strong> There are
+    none yet. If asked: <em>you would be the first, which is why I am asking
+    you and not showing you a brochure.</em></li>
+  <li><strong>Do not say it never makes mistakes.</strong> Say what it will not
+    do: it will not add what you did not teach, and it will not publish without
+    your approval.</li>
+  <li><strong>Do not demo a head-of-department invite.</strong> The screen for
+    it is not built yet.</li>
+</ul>
+
+<div class="card">
+  <h3>The one thing to get right</h3>
+  <p>Teachers do not buy time savings from a stranger. They buy
+    <strong>not being misrepresented</strong>. Scene 5 is the whole pitch.
+    If you only land one thing, land that.</p>
+</div>
+
+</div>
+</body>
+</html>

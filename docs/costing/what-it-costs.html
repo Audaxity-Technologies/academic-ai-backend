@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>What Minutes costs to run</title>
+<meta name="claude:search" content="A plain-language explanation of what it costs to run Minutes, a classroom recording product: where every AI API call happens in the codebase, what each one costs, why the bill is far smaller than expected, which lines are worth optimising, and what it takes to move from a laptop to real servers in India. Written for a founder, not an engineer. Laid out as a document with one bar chart of where the money goes." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --ink: #06233f; --paper: #f4f1ec; --card: #fff;
+  --rule: rgba(6,35,63,0.14); --quiet: rgba(6,35,63,0.60);
+  --accent: #1b5fb8; --warn: #a8531a; --good: #1f7a6c; --free: #1f7a6c;
+  --display: "Archivo", Helvetica, Arial, sans-serif;
+  --body: "Source Serif 4", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink:#eceae5; --paper:#0d1b2a; --card:#142637; --rule:rgba(236,234,229,.16);
+          --quiet:rgba(236,234,229,.62); --accent:#79a6fc; --warn:#e0a05c;
+          --good:#5bc0ae; --free:#5bc0ae; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--body);
+       font-size:17px; line-height:1.56; }
+.wrap { max-width: 880px; margin:0 auto; padding: clamp(24px,5vw,56px) clamp(16px,4vw,40px) 100px; }
+header { border-bottom:2px solid var(--ink); padding-bottom:18px; margin-bottom:34px; }
+h1 { font-family:var(--display); font-weight:800; font-size:clamp(2rem,5.5vw,3.1rem);
+     line-height:1.03; letter-spacing:-.022em; margin:0 0 10px; text-wrap:balance; }
+header p { margin:0; color:var(--quiet); }
+h2 { font-family:var(--display); font-weight:800; font-size:clamp(1.25rem,2.8vw,1.6rem);
+     letter-spacing:-.01em; margin:52px 0 10px; padding-top:20px; border-top:1px solid var(--rule); }
+h3 { font-family:var(--display); font-weight:600; font-size:1.05rem; margin:28px 0 6px; }
+p { margin:0 0 15px; max-width:64ch; }
+.lede { font-size:1.2rem; line-height:1.5; max-width:60ch; }
+.note { font-size:.94rem; color:var(--quiet); }
+ul,ol { max-width:64ch; padding-left:1.2em; margin:0 0 15px; }
+li { margin-bottom:8px; }
+code { font-family:var(--mono); font-size:.84em; background:var(--card);
+       border:1px solid var(--rule); border-radius:4px; padding:1px 5px; }
+strong { font-weight:600; }
+
+/* the headline figure */
+.big { display:flex; flex-wrap:wrap; gap:14px; margin:28px 0 8px; }
+.fig { flex:1 1 200px; background:var(--card); border:1px solid var(--rule);
+       border-radius:10px; padding:18px 20px; }
+.fig .n { font-family:var(--display); font-weight:800; font-size:2.1rem;
+          letter-spacing:-.02em; line-height:1; display:block; margin-bottom:6px; }
+.fig .l { font-size:.9rem; color:var(--quiet); line-height:1.35; display:block; }
+.fig.hero { border-left:4px solid var(--accent); }
+.fig.hero .n { color:var(--accent); }
+.fig.warnf { border-left:4px solid var(--warn); }
+.fig.warnf .n { color:var(--warn); }
+
+/* the chart */
+.chart { margin:26px 0 10px; max-width:720px; }
+.bar { display:grid; grid-template-columns: 1fr; gap:3px; margin-bottom:11px; }
+.bar .lab { font-size:.9rem; display:flex; justify-content:space-between; gap:12px; }
+.bar .lab .amt { font-family:var(--mono); font-size:.8rem; color:var(--quiet);
+                 white-space:nowrap; font-variant-numeric:tabular-nums; }
+.track { height:14px; background:transparent; }
+.fill { height:14px; border-radius:0 4px 4px 0; display:block; }
+.ax { border-top:1px solid var(--rule); margin-top:14px; padding-top:6px;
+      font-family:var(--mono); font-size:.72rem; color:var(--quiet); }
+
+table { border-collapse:collapse; width:100%; margin:0 0 20px; font-size:.95rem; }
+th,td { text-align:left; padding:9px 14px 9px 0; border-bottom:1px solid var(--rule);
+        vertical-align:top; }
+th { font-family:var(--display); font-weight:600; font-size:.85rem; }
+td.n { font-family:var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
+td.free { color:var(--free); font-weight:600; }
+
+.card { background:var(--card); border:1px solid var(--rule); border-radius:10px;
+        padding:18px 20px; margin:0 0 16px; }
+.card.warn { border-left:4px solid var(--warn); }
+.card.good { border-left:4px solid var(--good); }
+.card h3 { margin-top:0; }
+.card p:last-child { margin-bottom:0; }
+
+ol.steps { counter-reset:s; list-style:none; padding-left:0; }
+ol.steps li { counter-increment:s; position:relative; padding-left:38px; margin-bottom:14px; }
+ol.steps li::before { content:counter(s); position:absolute; left:0; top:1px;
+  font-family:var(--mono); font-size:.78rem; width:24px; height:24px; border-radius:50%;
+  border:1px solid var(--rule); display:grid; place-items:center; color:var(--quiet); }
+@media (max-width:560px){ .fig .n{font-size:1.7rem;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>What Minutes costs to run</h1>
+  <p>Measured from the code and the database, 13 December 2026</p>
+</header>
+
+<p class="lede">Running Minutes for one teacher and forty students costs
+  <strong>about ₹148 a month</strong> in AI charges. The server to put it on costs
+  <strong>₹19,170</strong>. The AI bill is not your problem — and that is the whole
+  finding.</p>
+
+<div class="big">
+  <div class="fig hero"><span class="n">₹148</span>
+    <span class="l">AI cost, per teacher, per month<br />(40 students, 13 classes)</span></div>
+  <div class="fig"><span class="n">₹3.70</span>
+    <span class="l">per student, per month</span></div>
+  <div class="fig warnf"><span class="n">₹19,170</span>
+    <span class="l">servers, per month<br />130× the AI bill at this size</span></div>
+</div>
+
+<h2>Why it is so cheap</h2>
+
+<p>Three of the jobs that sound most expensive are not bought from anyone. They run on
+  your own machine, and they are the reason this product has an unusual cost shape.</p>
+
+<table>
+  <tr><th>Job</th><th>What you might expect</th><th>What it actually costs</th></tr>
+  <tr><td>Turning an hour of class into text</td>
+      <td>₹4–30 per lecture at a hosted speech service</td>
+      <td class="free">₹0 — faster-whisper runs on your CPU</td></tr>
+  <tr><td>Making the notes searchable</td>
+      <td>A per-token embedding charge on every note</td>
+      <td class="free">₹0 — bge-small runs on your CPU</td></tr>
+  <tr><td>Pictures for the slides</td>
+      <td>₹3–8 per generated image</td>
+      <td class="free">₹0 — Wikimedia Commons, openly licensed</td></tr>
+</table>
+
+<p>What you actually buy is <strong>writing</strong>: the lecture notes, the slides, the
+  term plan, the tutor's answers. Plus a small amount of speech.</p>
+
+<h2>Where the money goes</h2>
+
+<p>Ten lines make up the whole bill. One of them is forty percent of it.</p>
+
+<div class="chart">
+
+  <div class="bar"><div class="lab"><span>Speaking answers out loud</span>
+      <span class="amt">$0.661 · 40%</span></div>
+    <div class="track"><span class="fill" style="width:100%;background:#c9741f"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Writing the lecture notes</span>
+      <span class="amt">$0.266 · 16%</span></div>
+    <div class="track"><span class="fill" style="width:40.3%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Typed tutor questions</span>
+      <span class="amt">$0.242 · 15%</span></div>
+    <div class="track"><span class="fill" style="width:36.6%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Presentations</span>
+      <span class="amt">$0.120 · 7%</span></div>
+    <div class="track"><span class="fill" style="width:18.2%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Practice exams</span>
+      <span class="amt">$0.111 · 7%</span></div>
+    <div class="track"><span class="fill" style="width:16.7%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Flashcards</span>
+      <span class="amt">$0.096 · 6%</span></div>
+    <div class="track"><span class="fill" style="width:14.6%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Spoken questions — the written answer</span>
+      <span class="amt">$0.060 · 4%</span></div>
+    <div class="track"><span class="fill" style="width:9.1%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Teaching PDFs</span>
+      <span class="amt">$0.047 · 3%</span></div>
+    <div class="track"><span class="fill" style="width:7.1%;background:#1b5fb8"></span></div></div>
+
+  <div class="bar"><div class="lab"><span>Everything else</span>
+      <span class="amt">$0.038 · 2%</span></div>
+    <div class="track"><span class="fill" style="width:5.7%;background:#1b5fb8"></span></div></div>
+
+  <div class="ax">$0 &nbsp;—&nbsp; $0.66 per teacher per month. Orange is the voice line.</div>
+</div>
+
+<div class="card warn">
+  <h3>The surprise: the tutor's voice costs more than the notes</h3>
+  <p>Spoken audio is billed by the second — 25 tokens for every second it speaks. A
+    45-second spoken answer costs <strong>eleven times</strong> the same answer typed,
+    and more than writing up an entire hour-long lecture.</p>
+  <p>This is worth knowing before you promise voice to a room of teachers. It is also
+    easy to fix without switching it off, which is the next section.</p>
+</div>
+
+<h2>Every place the code calls a paid service</h2>
+
+<p>There are twenty-three. Here they are grouped by who sets them off. The full table,
+  with file and line number for each, is the <strong>API calls</strong> sheet in the
+  spreadsheet.</p>
+
+<h3>When a teacher sets up a course — three calls, once a term</h3>
+<ul>
+  <li>Read the syllabus PDF into modules and topics — <code>syllabus/structurer.py</code></li>
+  <li>Check what it read against the PDF — <code>syllabus/alignment.py</code></li>
+  <li>Spread the topics across the term's classes — <code>planner/estimation.py</code></li>
+</ul>
+<p class="note">All three together cost about ₹2.60. Once per term, then never again.</p>
+
+<h3>When a teacher prepares a class — eight to twelve calls</h3>
+<ul>
+  <li>A presentation is <strong>five calls</strong>: one to plan the deck's shape, then
+    four more writing four slides each. A 16-slide deck is five calls, not sixteen.</li>
+  <li>A teaching PDF is <strong>one call per syllabus topic</strong> plus one for the
+    lesson around them — usually three.</li>
+  <li>Handouts, practice sheets and lecture scripts are one call each, only when asked for.</li>
+</ul>
+
+<h3>When a teacher records a class — one paid call</h3>
+<ul>
+  <li>Transcribing the hour: <strong>free</strong>, on your machine.</li>
+  <li>Writing the notes: one call, about 11,300 tokens in and 3,200 out. ₹1.84 a lecture.
+    This is the largest single call in the product.</li>
+  <li>Making the notes searchable: <strong>free</strong>, on your machine.</li>
+  <li>A lecture only gets split into multiple calls past about two hours of speech.
+    A normal class is one call.</li>
+</ul>
+
+<h3>When a student uses it — one to three calls per question</h3>
+<ul>
+  <li>Answering: one call, with four retrieved passages from your approved notes.
+    ₹0.085 a question.</li>
+  <li>If they spoke it: hearing them costs ₹0.015. Speaking back costs ₹0.93 — sixty
+    times more than hearing them.</li>
+  <li>Flashcards and practice exams are one call each.</li>
+</ul>
+
+<h2>Five ways to spend less</h2>
+
+<p>Ordered by effort, not by size. The first two are an afternoon's work and cost you
+  nothing at all.</p>
+
+<p class="note">Do not add these percentages up. The first two both act on the same voice
+  line, so together they save less than 13 + 18. The combined figure below is worked out
+  properly.</p>
+
+<table>
+  <tr><th>Change</th><th>Saves</th><th>What it costs you</th></tr>
+  <tr><td><strong>Switch the voice to Flash-Lite</strong><br />
+      <span class="note">One environment variable: <code>GEMINI_TTS_MODEL</code></span></td>
+      <td class="n">13%</td>
+      <td>Nothing, and it is <em>faster</em> — your own code measured 3.7 s against 4.9 s,
+        same voices.</td></tr>
+  <tr><td><strong>Cap a spoken answer at 25 seconds</strong></td>
+      <td class="n">18%</td>
+      <td>Shorter spoken answers. Arguably better — nobody wants a 45-second monologue.
+        The full text stays on screen.</td></tr>
+  <tr><td><strong>Write the notes on Groq instead of Gemini</strong></td>
+      <td class="n">11%</td>
+      <td>Re-run the notes-prompt tests first. This week's regenerated note came from
+        Groq and held the rule, but one note is not proof.</td></tr>
+  <tr><td><strong>Build decks and PDFs on first open</strong></td>
+      <td class="n">5%</td>
+      <td>The first open waits a minute instead of being instant. Soften it by building
+        the next two classes ahead.</td></tr>
+  <tr><td><strong>Cache the fixed part of each prompt</strong></td>
+      <td class="n">1%</td>
+      <td>Nothing — it is free money. It is also small, so do it but do not expect much.</td></tr>
+</table>
+
+<div class="card good">
+  <h3>All five together</h3>
+  <p><strong>₹148 → ₹86 a month per teacher</strong>, a 42% cut, with voice still on by
+    default. That is ₹2.10 per student per month.</p>
+  <p>But read the next section before you spend a week on this.</p>
+</div>
+
+<h2>The thing that actually costs money</h2>
+
+<p>At ten teachers, your AI bill is <strong>$16</strong> a month and your server bill is
+  <strong>$213</strong>. Optimising the API bill perfectly would save you seven dollars.
+  Choosing the wrong server costs you a hundred.</p>
+
+<table>
+  <tr><th>What has to run</th><th>Smallest that works</th><th>$/month</th><th>Why</th></tr>
+  <tr><td>The API</td><td class="n">2 vCPU, 4 GB</td><td class="n">$25</td>
+      <td>It mostly waits on the database and the model providers. One box serves
+        hundreds of teachers.</td></tr>
+  <tr><td>PostgreSQL + pgvector</td><td class="n">2 vCPU, 8 GB, 100 GB</td><td class="n">$55</td>
+      <td>Pay for managed. A lost database here is a term's teaching gone.</td></tr>
+  <tr><td>Redis + job queue</td><td class="n">1 GB</td><td class="n">$15</td>
+      <td>Already in the code. It holds job ids, not audio.</td></tr>
+  <tr><td><strong>Transcription worker</strong></td><td class="n">8 vCPU, 16 GB</td><td class="n">$90</td>
+      <td>The only piece that works hard. Estimated 8–15 minutes of CPU per hour of
+        audio — not yet measured on a real server. Worth benchmarking before you buy.</td></tr>
+  <tr><td>Audio and file storage</td><td class="n">250 GB</td><td class="n">$8</td>
+      <td>An hour of compressed classroom audio is about 30 MB.</td></tr>
+  <tr><td>Backups and monitoring</td><td class="n">—</td><td class="n">$20</td>
+      <td>Not optional once a real teacher's term is in there.</td></tr>
+  <tr><td colspan="2"><strong>Total</strong></td><td class="n"><strong>$213</strong></td>
+      <td><strong>₹19,170 a month</strong></td></tr>
+</table>
+
+<h3>Where to put it</h3>
+<ul>
+  <li><strong>India.</strong> Your teachers and students are here. A round trip to
+    Frankfurt adds 150 ms to every click, and the tutor already makes them wait on a model.</li>
+  <li><strong>AWS Mumbai or a managed Indian host</strong> costs roughly the table above,
+    and the data stays in the country. A college will ask about that — not tomorrow, but
+    at the third one.</li>
+  <li><strong>Hetzner is about a third of the price</strong> but has no Indian region.
+    That trade is money for latency, and at this stage latency matters more.</li>
+  <li><strong>Do not buy a GPU yet.</strong> Whisper on CPU keeps up to roughly a hundred
+    teachers. A GPU is a $700–1,400 a month decision you can take later, from real numbers.</li>
+</ul>
+
+<h2>Moving off your laptop, in order</h2>
+
+<ol class="steps">
+  <li><strong>Secrets out of <code>.env</code>, into a real secret store.</strong> Nothing
+    else can safely follow until this is done.</li>
+  <li><strong>Managed PostgreSQL in Mumbai, with daily snapshots.</strong> Then restore it
+    once, to prove the backup actually works. Untested backups are not backups.</li>
+  <li><strong>Containerise the API and the worker.</strong> One Dockerfile each. They
+    already separate cleanly in the code.</li>
+  <li><strong>Deploy the API and one worker, with Redis beside them.</strong> Run the
+    existing test suite against the deployed instance, not just locally.</li>
+  <li><strong>Move audio and generated files to object storage.</strong> They sit on local
+    disk today, which does not survive a redeploy. This will bite you the first time.</li>
+  <li><strong>Error tracking and an uptime check</strong> — before the first real teacher,
+    not after.</li>
+  <li><strong>Then turn on paid API keys, with a hard spend cap.</strong> The free tier is
+    what ran out this week; a paid key with no cap fails in a more expensive way.</li>
+</ol>
+
+<h2>Three things that will change these numbers</h2>
+
+<div class="card warn">
+  <p><strong>1 January 2027 — Gemini's rates double.</strong> Input goes from $0.75 to
+    $1.50 per million, output from $3.75 to $7.50, and the voice model from $9 to $18.
+    Your bill roughly doubles on New Year's Day. Moving the notes to Groq before then
+    turns that from a problem into a shrug.</p>
+  <p><strong>Groq already raised its prices once</strong>, in late November, from
+    $0.15/$0.60 to $0.33/$0.71. The spreadsheet uses the new rate. Neither of these
+    providers is a fixed cost.</p>
+  <p><strong>Retries are not in the model.</strong> The code retries up to three times on
+    a rate limit. A bad week could add 10–20% to the Gemini lines.</p>
+</div>
+
+<div class="card">
+  <h3>If you remember one thing</h3>
+  <p>The AI is not what makes this product expensive, and it is not what will make it
+    succeed or fail. It costs less per teacher per month than a cup of tea. Spend your
+    attention on the migration, on the second teacher, and on the January price rise —
+    in that order.</p>
+</div>
+
+</div>
+</body>
+</html>

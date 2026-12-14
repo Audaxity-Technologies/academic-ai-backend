@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Minutes, in ten scenes</title>
+<meta name="claude:search" content="A self-playing demo film for Minutes, a classroom recording product for Indian coaching centres, schools and colleges. Ten timed scenes follow one real syllabus — Design and Analysis of Algorithms — from the PDF a teacher uploads, through the teaching plan and a recorded class, to the notes a teacher approves and the students revise from. It plays like a short video with a timetable scrubber along the bottom; space pauses, arrow keys move between scenes." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+/* Minutes — demo film.
+   The unit of this product is the teaching hour, so the film is built on one:
+   a timetable rule along the bottom carries the scenes as periods, and the
+   stage above is a single 16:9 frame that changes on the beat.
+   Single visual world, one theme by choice — it plays on a projector. */
+:root {
+  --ink:        #06233f;   /* the app's navy, a shade deeper for projection */
+  --paper:      #e9e5de;   /* the app's background */
+  --chalk:      #f7f5f1;
+  --accent:     #79a6fc;   /* the app's focus ring */
+  --held:       #1f7a6c;   /* the app's "held/covered" green */
+  --flag:       #c9741f;   /* left behind */
+  --rule:       rgba(247,245,241,0.16);
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--chalk);
+  font-family: var(--body);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- the stage ---------- */
+
+#stage {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 3vw, 40px);
+}
+
+.scene {
+  width: min(100%, 1100px);
+  display: none;
+  animation: rise 520ms cubic-bezier(.2,.7,.3,1) both;
+}
+
+.scene[data-on="true"] { display: block; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene { animation: none; }
+  .beat  { animation: none !important; opacity: 1 !important; }
+}
+
+/* each scene's parts arrive on the beat, once, from a visible rest */
+.beat { animation: rise 460ms cubic-bezier(.2,.7,.3,1) both; }
+.beat[data-beat="1"] { animation-delay: 240ms; }
+.beat[data-beat="2"] { animation-delay: 520ms; }
+.beat[data-beat="3"] { animation-delay: 820ms; }
+.beat[data-beat="4"] { animation-delay: 1120ms; }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: clamp(0.62rem, 1.1vw, 0.74rem);
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  margin: 0 0 14px;
+}
+
+h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.9rem, 4.6vw, 3.4rem);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  margin: 0 0 18px;
+  text-wrap: balance;
+}
+
+h2 {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  margin: 0 0 10px;
+  letter-spacing: -0.01em;
+}
+
+p.lead {
+  font-size: clamp(1rem, 1.7vw, 1.32rem);
+  line-height: 1.5;
+  max-width: 58ch;
+  margin: 0 0 18px;
+  color: rgba(247,245,241,0.86);
+}
+
+.quiet { color: rgba(247,245,241,0.6); }
+
+strong { font-weight: 600; color: var(--chalk); }
+
+/* ---------- pieces ---------- */
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: clamp(14px, 2vw, 26px);
+  align-items: start;
+}
+
+.panel {
+  background: rgba(247,245,241,0.055);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: clamp(14px, 1.6vw, 20px);
+}
+
+.panel.paper {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: rgba(6,35,63,0.18);
+}
+
+.panel.paper .quiet { color: rgba(6,35,63,0.62); }
+.panel.paper strong { color: var(--ink); }
+
+/* a module line from the syllabus: title, then its printed hours */
+.mods { list-style: none; margin: 0; padding: 0; font-size: clamp(0.76rem, 1.25vw, 0.95rem); }
+
+.mods li {
+  display: grid;
+  grid-template-columns: 1.6em 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px dashed rgba(6,35,63,0.14);
+}
+
+.mods li:last-child { border-bottom: 0; }
+
+.mods .n { font-family: var(--mono); color: rgba(6,35,63,0.5); font-size: 0.85em; }
+
+.mods .h {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* the hour rule: 45 printed hours, drawn to scale */
+.hours { display: flex; gap: 3px; align-items: flex-end; height: 56px; margin: 4px 0 10px; }
+
+.hours span {
+  flex: var(--w, 1) 1 0;
+  background: var(--accent);
+  opacity: 0.55;
+  border-radius: 2px 2px 0 0;
+  height: 100%;
+}
+
+.hours span.flagged { background: var(--flag); opacity: 0.9; }
+
+.big {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(2.4rem, 6vw, 4.6rem);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.big small {
+  display: block;
+  font-family: var(--body);
+  font-weight: 400;
+  font-size: clamp(0.78rem, 1.3vw, 0.95rem);
+  letter-spacing: 0;
+  color: rgba(247,245,241,0.64);
+  margin-top: 8px;
+}
+
+.said {
+  font-family: var(--mono);
+  font-size: clamp(0.7rem, 1.2vw, 0.88rem);
+  line-height: 1.65;
+}
+
+.wrote { font-size: clamp(0.78rem, 1.3vw, 0.98rem); line-height: 1.6; }
+
+.tag {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  vertical-align: 2px;
+}
+
+.tag.good { color: var(--held); }
+.tag.flag { color: var(--flag); }
+
+.rows { list-style: none; margin: 0; padding: 0; font-size: clamp(0.78rem, 1.3vw, 0.96rem); }
+
+.rows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.rows li:last-child { border-bottom: 0; }
+
+.rows b { font-weight: 600; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.arrow {
+  font-family: var(--mono);
+  color: var(--accent);
+  padding: 0 6px;
+}
+
+/* the term: four months of classes, to scale */
+.term { display: flex; gap: 10px; align-items: flex-end; height: 86px; }
+
+.term div { flex: 1 1 0; text-align: center; }
+
+.term i {
+  display: block;
+  background: var(--accent);
+  opacity: 0.5;
+  border-radius: 3px 3px 0 0;
+  margin-bottom: 7px;
+}
+
+.term span {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: rgba(247,245,241,0.62);
+}
+
+/* ---------- the timetable rule ---------- */
+
+#rule {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--rule);
+  background: rgba(0,0,0,0.22);
+  padding: 10px clamp(12px, 3vw, 28px) 12px;
+}
+
+#periods {
+  display: flex;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+#periods li { flex: var(--len, 1) 1 0; min-width: 0; }
+
+#periods button {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+
+#periods button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#periods .bar {
+  display: block;
+  height: 5px;
+  border-radius: 2px;
+  background: rgba(247,245,241,0.18);
+  overflow: hidden;
+}
+
+#periods .bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+
+#periods [data-done="true"] .bar i { width: 100%; }
+
+#periods .label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: rgba(247,245,241,0.42);
+  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#periods [data-now="true"] .label { color: var(--chalk); }
+
+#bar-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: rgba(247,245,241,0.5);
+}
+
+#bar-foot button {
+  font: inherit;
+  background: none;
+  border: 1px solid var(--rule);
+  color: rgba(247,245,241,0.78);
+  border-radius: 5px;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+
+#bar-foot button:hover { border-color: var(--accent); color: var(--chalk); }
+#bar-foot button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mark { color: var(--accent); }
+
+@media (max-width: 620px) {
+  #periods .label { display: none; }
+  .term { height: 64px; }
+}
+</style>
+</head>
+<body>
+
+<main id="stage">
+
+  <!-- 1 ------------------------------------------------------------------ -->
+  <section class="scene" data-on="true" data-len="11">
+    <p class="eyebrow">7:40 PM · THE CLASS WAS AT 11</p>
+    <h1>The class was taught.<br />Writing it up is what is left.</h1>
+    <p class="lead beat" data-beat="1">
+      Four students were absent. Two more understood none of it. The notes you
+      meant to type are still in your head, and tomorrow there is another class.
+    </p>
+    <p class="lead quiet beat" data-beat="2">
+      Minutes is for the hour after the hour.
+    </p>
+  </section>
+
+  <!-- 2 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="15">
+    <p class="eyebrow">STEP ONE · THE SYLLABUS YOU WERE GIVEN</p>
+    <h1>Upload the PDF. Nothing else.</h1>
+    <div class="cols">
+      <div>
+        <p class="lead">
+          This is <strong>BCSE204L, Design and Analysis of Algorithms</strong> —
+          three pages, exactly as the university prints it.
+        </p>
+        <p class="lead beat" data-beat="2">
+          Twenty seconds later: <strong>8 modules, 21 topics, 45 hours.</strong>
+          Every module title word for word. Every hour count the one on the page.
+        </p>
+      </div>
+      <div class="panel paper beat" data-beat="1">
+        <ul class="mods">
+          <li><span class="n">1</span><span>Introduction: Overview and importance of algorithms</span><span class="h">6 h</span></li>
+          <li><span class="n">2</span><span>Design Paradigms: Greedy, Divide and Conquer</span><span class="h">10 h</span></li>
+          <li><span class="n">3</span><span>String Matching Algorithms</span><span class="h">5 h</span></li>
+          <li><span class="n">4</span><span>Graph Algorithms</span><span class="h">6 h</span></li>
+          <li><span class="n">5</span><span>Geometric Algorithms</span><span class="h">4 h</span></li>
+          <li><span class="n">6</span><span>Complexity Classes and NP-completeness</span><span class="h">5 h</span></li>
+          <li><span class="n">7</span><span>Approximation and Randomised Algorithms</span><span class="h">7 h</span></li>
+          <li><span class="n">8</span><span>Contemporary Issues</span><span class="h">2 h</span></li>
+        </ul>
+        <p class="quiet" style="margin:12px 0 0;font-size:0.78rem">
+          Module 8 lists no topics. The syllabus leaves it open, so Minutes
+          leaves it open.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="15">
+    <p class="eyebrow">STEP TWO · THE TERM</p>
+    <h1>45 printed hours become 43 classes.</h1>
+    <div class="cols">
+      <div>
+        <p class="lead">
+          Three classes a week, sixty minutes, 4 January to 23 April. Minutes
+          lays the syllabus across your actual timetable and gives every class a
+          date, a topic and its objectives.
+        </p>
+        <p class="lead beat" data-beat="2">
+          The hours are the ones the syllabus printed. Where it printed none,
+          the plan says so rather than pretending.
+        </p>
+      </div>
+      <div class="panel beat" data-beat="1">
+        <h2>Winter 2026&ndash;27</h2>
+        <div class="term" aria-hidden="true">
+          <div><i style="height:58px"></i><span>12</span><br /><span>Jan</span></div>
+          <div><i style="height:58px"></i><span>12</span><br /><span>Feb</span></div>
+          <div><i style="height:70px"></i><span>14</span><br /><span>Mar</span></div>
+          <div><i style="height:46px"></i><span>10</span><br /><span>Apr</span></div>
+        </div>
+        <ul class="rows beat" data-beat="3" style="margin-top:14px">
+          <li><span>Lecture classes</span><b>43</b></li>
+          <li><span>Revision</span><b>4</b></li>
+          <li><span>Assessment</span><b>1</b></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="13">
+    <p class="eyebrow">STEP THREE · IN THE ROOM</p>
+    <h1>Tell the class. Then press record.</h1>
+    <div class="cols">
+      <div class="panel paper">
+        <h2 style="font-family:var(--display)">Before the first recording</h2>
+        <p style="margin:0 0 10px;font-size:0.95rem;line-height:1.55">
+          &ldquo;This class is being recorded so that notes can be written from
+          it. The recording is used for that and nothing else.&rdquo;
+        </p>
+        <p class="quiet" style="margin:0;font-size:0.82rem">
+          Minutes will not take a recording until you confirm you have said this.
+        </p>
+      </div>
+      <div class="beat" data-beat="2">
+        <p class="lead">
+          One tap at the start. One at the end. Nothing to set up, nothing to
+          carry, no change to how you teach.
+        </p>
+        <p class="lead quiet">
+          Students under 18 need a parent's consent before their questions are
+          kept. That is built in, not a policy document.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="22">
+    <p class="eyebrow">THE PART THAT MATTERS</p>
+    <h1>It writes up what you taught.<br />It never teaches what you didn't.</h1>
+    <div class="cols">
+      <div class="panel">
+        <h2 class="quiet">What was said in class</h2>
+        <p class="said">
+          &ldquo;Today we are going to study greedy. Greedy is basically an
+          algorithm of data where we have to find the maximum, and similar is
+          divide and conquer&hellip; let suppose we have array. So we have to
+          first divide the array, then conquer the array. First go down, then go
+          up. It's like bottom up.&rdquo;
+        </p>
+        <p class="quiet" style="font-family:var(--mono);font-size:0.68rem;margin:10px 0 0">113 WORDS</p>
+      </div>
+      <div class="panel paper beat" data-beat="2">
+        <h2>What Minutes wrote</h2>
+        <p class="wrote">
+          <strong>Divide and Conquer.</strong> The instructor explained divide
+          and conquer as a two-step process applied to an array: first divide
+          the array into parts, then &ldquo;conquer&rdquo; (process) those
+          parts, described as going down then up, similar to a bottom-up
+          approach.
+        </p>
+        <p class="quiet" style="font-family:var(--mono);font-size:0.68rem;margin:10px 0 0">102 WORDS</p>
+      </div>
+    </div>
+    <p class="lead beat" data-beat="3" style="margin-top:20px">
+      No greedy-choice property. No coin change. No textbook example you never
+      mentioned. <strong>A short class makes short notes</strong> — because the
+      alternative is a student walking into an exam believing you taught them
+      something you did not.
+    </p>
+  </section>
+
+  <!-- 6 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="12">
+    <p class="eyebrow">STEP FOUR · YOUR SIGNATURE</p>
+    <h1>Nothing reaches a student until you approve it.</h1>
+    <p class="lead beat" data-beat="1">
+      The notes arrive as a draft. You read them, change what you want, and
+      approve. Until you do, no student can see them — not the notes, not the
+      tutor, nothing.
+    </p>
+    <p class="lead beat" data-beat="2">
+      Once approved, they are yours. Minutes will not quietly rewrite an
+      approved note, ever.
+    </p>
+  </section>
+
+  <!-- 7 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="18">
+    <p class="eyebrow">WHAT THE STUDENT GETS</p>
+    <h1>Your class, available again at 11 pm.</h1>
+    <div class="cols">
+      <div>
+        <p class="lead">
+          Notes by module and by day, so the student who missed Tuesday knows
+          exactly what Tuesday was.
+        </p>
+        <p class="lead beat" data-beat="2">
+          And a tutor they can type at or <strong>talk to</strong>, which
+          answers from your approved notes and names the class it came from.
+        </p>
+      </div>
+      <div class="panel paper beat" data-beat="1">
+        <p class="quiet" style="font-family:var(--mono);font-size:0.68rem;margin:0 0 8px">STUDENT · 11:04 PM</p>
+        <p class="wrote" style="margin:0 0 12px"><em>&ldquo;Why do we divide the array first?&rdquo;</em></p>
+        <p class="wrote" style="margin:0">
+          In your class on greedy and divide and conquer, sir explained it as
+          going down then back up &mdash; you split the array into parts first
+          so that each part is small enough to solve&hellip;
+        </p>
+        <p class="quiet" style="font-size:0.76rem;margin:12px 0 0">
+          From: <span class="mark">Intro to Greedy &amp; Divide-Conquer</span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="18">
+    <p class="eyebrow">WHAT YOU GET BACK</p>
+    <h1>It tells you what you left behind.</h1>
+    <div class="cols">
+      <div class="panel">
+        <h2 class="quiet">After three classes</h2>
+        <ul class="rows">
+          <li><span>Overview and importance of algorithms</span><span class="tag good">covered</span></li>
+          <li><span>Greedy: Fractional Knapsack, Huffman</span><span class="tag good">covered</span></li>
+          <li><span>Divide and Conquer: Max Subarray</span><span class="tag good">covered</span></li>
+          <li><span>Dynamic programming &hellip; TSP</span><span class="tag flag">partly</span></li>
+          <li><span>Suffix Trees</span><span class="tag flag">partly</span></li>
+        </ul>
+      </div>
+      <div class="beat" data-beat="2">
+        <p class="lead">
+          Dynamic programming is marked <em>partly</em> because the travelling
+          salesman problem was never mentioned. Suffix trees, because they got
+          one sentence.
+        </p>
+        <p class="lead" style="color:var(--flag)">
+          <strong>You have moved on to module 3. Backtracking and Branch &amp;
+          Bound were left behind.</strong>
+        </p>
+        <p class="lead quiet">
+          Nothing will bring you back to them. So it says so, on the day it
+          happens, not in the last week of term.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 ------------------------------------------------------------------ -->
+  <section class="scene" data-len="13">
+    <p class="eyebrow">FOR THE HEAD OF DEPARTMENT</p>
+    <h1>Delivery, measured against the plan.</h1>
+    <div class="cols">
+      <div>
+        <p class="lead">
+          Not surveillance of teachers. One question answered honestly: is what
+          was planned actually being delivered, and are students getting it?
+        </p>
+      </div>
+      <div class="panel beat" data-beat="1">
+        <ul class="rows">
+          <li><span>Classes recorded</span><b>3</b></li>
+          <li><span>Notes published</span><b>3</b></li>
+          <li><span>Waiting on review</span><b>0</b></li>
+          <li><span>Measurable against a plan</span><b>1 / 1</b></li>
+        </ul>
+        <p class="quiet beat" data-beat="2" style="font-size:0.82rem;margin:12px 0 0">
+          Before the teacher approved: <strong>backlog 3</strong>, standing
+          <em>needs attention</em>. The dashboard follows the work, not the
+          teacher.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 ----------------------------------------------------------------- -->
+  <section class="scene" data-len="14">
+    <p class="eyebrow">WHAT IT COSTS YOU</p>
+    <h1>One tap before the class.<br />Five minutes after.</h1>
+    <div class="cols">
+      <div class="beat" data-beat="1">
+        <p class="big">20 s<small>to read a three-page syllabus</small></p>
+      </div>
+      <div class="beat" data-beat="2">
+        <p class="big">43<small>classes planned across the term</small></p>
+      </div>
+      <div class="beat" data-beat="3">
+        <p class="big">0<small>words it put in your mouth</small></p>
+      </div>
+    </div>
+    <p class="lead beat" data-beat="4" style="margin-top:24px">
+      Your explanation, written up in your terms, approved by you, available to
+      every student who needs it again at eleven at night.
+    </p>
+  </section>
+
+</main>
+
+<nav id="rule" aria-label="Scenes">
+  <ul id="periods"></ul>
+  <div id="bar-foot">
+    <span id="where">Scene 1 of 10</span>
+    <span>
+      <button id="toggle" type="button">Pause</button>
+      <button id="restart" type="button">Restart</button>
+    </span>
+    <span class="quiet">space · arrow keys</span>
+  </div>
+</nav>
+
+<script>
+(function () {
+  "use strict";
+
+  var scenes = Array.prototype.slice.call(document.querySelectorAll(".scene"));
+  var names = ["The evening", "The syllabus", "The term", "In the room",
+               "The notes", "Your approval", "The student", "Left behind",
+               "The department", "What it costs"];
+  var periods = document.getElementById("periods");
+  var where = document.getElementById("where");
+  var toggle = document.getElementById("toggle");
+  var restart = document.getElementById("restart");
+
+  var at = 0;
+  var playing = true;
+  var started = 0;
+  var raf = null;
+
+  var lengths = scenes.map(function (scene) {
+    return (parseInt(scene.dataset.len, 10) || 12) * 1000;
+  });
+
+  // The rule is a timetable: each scene is a period, as wide as it is long.
+  scenes.forEach(function (scene, i) {
+    var li = document.createElement("li");
+    li.style.setProperty("--len", String(lengths[i]));
+    var button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = '<span class="bar"><i></i></span>' +
+                       '<span class="label">' + names[i] + "</span>";
+    button.setAttribute("aria-label", "Scene " + (i + 1) + ": " + names[i]);
+    button.addEventListener("click", function () { go(i); });
+    li.appendChild(button);
+    periods.appendChild(li);
+  });
+
+  var items = Array.prototype.slice.call(periods.children);
+  var fills = items.map(function (li) { return li.querySelector("i"); });
+
+  function paint() {
+    scenes.forEach(function (scene, i) {
+      scene.dataset.on = i === at ? "true" : "false";
+    });
+    items.forEach(function (li, i) {
+      li.dataset.now = i === at ? "true" : "false";
+      li.dataset.done = i < at ? "true" : "false";
+      if (i !== at && i >= at) fills[i].style.width = "0";
+    });
+    where.textContent = "Scene " + (at + 1) + " of " + scenes.length;
+  }
+
+  function go(i) {
+    at = (i + scenes.length) % scenes.length;
+    started = performance.now();
+    // Replay the scene's beats by forcing a reflow of its animated parts.
+    paint();
+    var live = scenes[at];
+    Array.prototype.forEach.call(live.querySelectorAll(".beat"), function (el) {
+      el.style.animation = "none";
+      void el.offsetWidth;
+      el.style.animation = "";
+    });
+  }
+
+  var elapsed = 0;
+
+  function loop(now) {
+    raf = requestAnimationFrame(loop);
+    if (!playing) { started = now - elapsed; return; }
+    elapsed = now - started;
+    var done = Math.min(1, elapsed / lengths[at]);
+    fills[at].style.width = (done * 100).toFixed(2) + "%";
+    if (done >= 1) { elapsed = 0; go(at + 1); }
+  }
+
+  function setPlaying(value) {
+    playing = value;
+    toggle.textContent = playing ? "Pause" : "Play";
+  }
+
+  toggle.addEventListener("click", function () { setPlaying(!playing); });
+  restart.addEventListener("click", function () {
+    elapsed = 0;
+    setPlaying(true);
+    go(0);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === " ") {
+      event.preventDefault();
+      setPlaying(!playing);
+    } else if (event.key === "ArrowRight") {
+      elapsed = 0;
+      go(at + 1);
+    } else if (event.key === "ArrowLeft") {
+      elapsed = 0;
+      go(at - 1);
+    }
+  });
+
+  paint();
+  started = performance.now();
+  raf = requestAnimationFrame(loop);
+}());
+</script>
+</body>
+</html>

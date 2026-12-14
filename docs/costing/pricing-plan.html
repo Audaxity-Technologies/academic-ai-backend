@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The server bill, and what to charge</title>
+<meta name="claude:search" content="A founder's memo on pricing Minutes, a classroom recording product for Indian institutions. Explains exactly what the monthly server bill is made of, line by line, against real AWS Mumbai prices. Shows that this is a fixed-cost business where the server dominates until about 34 teachers, so price must be set by breakeven rather than cost-plus. Recommends a single price of 499 rupees per teacher per month billed annually to the institution, with the three ways to frame the same number and a breakeven chart." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --ink:#06233f; --paper:#f4f1ec; --card:#fff;
+  --rule:rgba(6,35,63,.14); --quiet:rgba(6,35,63,.60);
+  --accent:#1b5fb8; --warn:#c9741f; --good:#1f7a6c;
+  --display:"Archivo",Helvetica,Arial,sans-serif;
+  --body:"Source Serif 4",Georgia,serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --ink:#eceae5; --paper:#0d1b2a; --card:#142637; --rule:rgba(236,234,229,.16);
+         --quiet:rgba(236,234,229,.62); --accent:#79a6fc; --warn:#e0a05c; --good:#5bc0ae;
+         color-scheme: dark; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);
+     font-size:17px;line-height:1.56}
+.wrap{max-width:880px;margin:0 auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,40px) 100px}
+header{border-bottom:2px solid var(--ink);padding-bottom:18px;margin-bottom:34px}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(2rem,5.5vw,3.05rem);
+   line-height:1.03;letter-spacing:-.022em;margin:0 0 10px;text-wrap:balance}
+header p{margin:0;color:var(--quiet)}
+h2{font-family:var(--display);font-weight:800;font-size:clamp(1.25rem,2.8vw,1.6rem);
+   letter-spacing:-.01em;margin:54px 0 10px;padding-top:20px;border-top:1px solid var(--rule)}
+h3{font-family:var(--display);font-weight:600;font-size:1.05rem;margin:28px 0 6px}
+p{margin:0 0 15px;max-width:64ch}
+.lede{font-size:1.18rem;line-height:1.5;max-width:60ch}
+.note{font-size:.93rem;color:var(--quiet)}
+ul,ol{max-width:64ch;padding-left:1.2em;margin:0 0 15px}
+li{margin-bottom:8px}
+code{font-family:var(--mono);font-size:.84em;background:var(--card);
+     border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
+strong{font-weight:600}
+table{border-collapse:collapse;width:100%;margin:0 0 20px;font-size:.95rem}
+th,td{text-align:left;padding:9px 14px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-family:var(--display);font-weight:600;font-size:.85rem}
+td.n,th.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+th.n{font-family:var(--display)}
+tr.tot td{border-top:2px solid var(--ink);border-bottom:none;font-weight:600;padding-top:11px}
+td.hot{color:var(--warn);font-weight:600}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;
+      padding:18px 20px;margin:0 0 16px}
+.card.warn{border-left:4px solid var(--warn)}
+.card.good{border-left:4px solid var(--good)}
+.card.big{border-left:4px solid var(--accent)}
+.card h3{margin-top:0}
+.card p:last-child{margin-bottom:0}
+.big{display:flex;flex-wrap:wrap;gap:14px;margin:26px 0 8px}
+.fig{flex:1 1 180px;background:var(--card);border:1px solid var(--rule);
+     border-radius:10px;padding:17px 19px}
+.fig .n{font-family:var(--display);font-weight:800;font-size:2rem;letter-spacing:-.02em;
+        line-height:1;display:block;margin-bottom:6px}
+.fig .l{font-size:.88rem;color:var(--quiet);line-height:1.35;display:block}
+.fig.a{border-left:4px solid var(--accent)} .fig.a .n{color:var(--accent)}
+.fig.w{border-left:4px solid var(--warn)}   .fig.w .n{color:var(--warn)}
+.fig.g{border-left:4px solid var(--good)}   .fig.g .n{color:var(--good)}
+figure{margin:26px 0 8px}
+figcaption{font-size:.88rem;color:var(--quiet);margin-top:8px;max-width:62ch}
+svg{width:100%;height:auto;display:block}
+.key{display:flex;gap:20px;flex-wrap:wrap;font-size:.88rem;margin:10px 0 0}
+.key span{display:flex;align-items:center;gap:7px}
+.key i{width:16px;height:3px;display:block;border-radius:2px}
+ol.steps{counter-reset:s;list-style:none;padding-left:0}
+ol.steps li{counter-increment:s;position:relative;padding-left:38px;margin-bottom:14px}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:1px;
+  font-family:var(--mono);font-size:.78rem;width:24px;height:24px;border-radius:50%;
+  border:1px solid var(--rule);display:grid;place-items:center;color:var(--quiet)}
+@media(max-width:560px){.fig .n{font-size:1.65rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>The server bill, and what to charge</h1>
+  <p>Priced against real AWS Mumbai rates · 13 December 2026</p>
+</header>
+
+<p class="lede">The $213 was six separate things, and I had one of them wrong. Priced
+  properly, the real setup is <strong>$154 a month</strong> and you can start at
+  <strong>$74</strong>. More importantly: the server is 99% of your cost at one teacher
+  and still 62% at a hundred. <strong>That, not the AI, is what sets your price.</strong></p>
+
+<h2>Part one — where the $213 was going</h2>
+
+<p>Six pieces have to run somewhere. Here is each one, what it actually is, and why it
+  costs what it costs.</p>
+
+<h3>The pilot box — $74/month, your first ten teachers</h3>
+
+<p>Everything on one machine. Not what you run a college on, but exactly what you run
+  your first three teachers on.</p>
+
+<table>
+  <tr><th>What you buy</th><th>Spec</th><th class="n">$/mo</th><th>Why</th></tr>
+  <tr><td>EC2 t3.large</td><td>2 vCPU, 8 GB</td><td class="n">60</td>
+      <td>Runs the API, the transcription worker, Redis and PostgreSQL together.</td></tr>
+  <tr><td>S3 Standard</td><td>100 GB</td><td class="n">3</td>
+      <td>An hour of compressed class audio is about 30 MB.</td></tr>
+  <tr><td>Snapshots</td><td>daily</td><td class="n">6</td>
+      <td>Cheap, and non-negotiable once a real term is on it.</td></tr>
+  <tr><td>Monitoring</td><td>free tiers</td><td class="n">0</td>
+      <td>Sentry and UptimeRobot free tiers cover a pilot.</td></tr>
+  <tr><td>Transfer out</td><td>~50 GB</td><td class="n">5</td>
+      <td>Students downloading notes and decks.</td></tr>
+  <tr class="tot"><td>Pilot total</td><td></td><td class="n">$74</td><td>₹6,660/month</td></tr>
+</table>
+
+<h3>The real thing — $154/month, up to about a hundred teachers</h3>
+
+<table>
+  <tr><th>What you buy</th><th>Spec</th><th class="n">$/mo</th><th>Why this one</th></tr>
+  <tr><td>EC2 t3.medium — the API</td><td>2 vCPU, 4 GB</td><td class="n">33</td>
+      <td>$0.0448/hr in Mumbai. It mostly waits on the database and the model providers,
+        so it needs almost nothing. Redis rides along on this box for free — that is
+        where I had been budgeting a separate $59 for ElastiCache you do not need yet.</td></tr>
+  <tr><td>RDS db.t4g.medium, reserved 1 year</td><td>2 vCPU, 8 GB</td><td class="n">45</td>
+      <td>$61 on demand, $45 if you commit for a year. The one line worth overpaying for:
+        it holds every syllabus, plan and approved note.</td></tr>
+  <tr><td class="hot">EC2 c7g.xlarge, spot — the worker</td><td>4 vCPU, 8 GB</td>
+      <td class="n hot">40</td>
+      <td><strong>The only piece that does real work.</strong> $0.098/hr on demand, about
+        $0.054 on spot. Spot is right here: a lecture that fails can just be retried, and
+        nobody is watching it happen.</td></tr>
+  <tr><td>S3 Standard</td><td>250 GB</td><td class="n">6</td>
+      <td>$0.025/GB. Move recordings older than 90 days to cold storage and this shrinks.</td></tr>
+  <tr><td>Backups</td><td>daily, 30 days</td><td class="n">10</td>
+      <td>Restore it once before you trust it. An untested backup is not a backup.</td></tr>
+  <tr><td>Monitoring</td><td>paid tier</td><td class="n">10</td>
+      <td>You need to know it broke before the teacher tells you.</td></tr>
+  <tr><td>Transfer out</td><td>~150 GB</td><td class="n">10</td>
+      <td>$0.09/GB after the first 100 GB.</td></tr>
+  <tr class="tot"><td>Real total</td><td></td><td class="n">$154</td><td>₹13,860/month</td></tr>
+</table>
+
+<div class="card">
+  <h3>What I had wrong</h3>
+  <p>I budgeted a separate managed Redis ($59) you do not need, and a worker twice the
+    size it has to be. One 4-vCPU worker clears roughly <strong>100 lectures a day</strong>
+    if the queue runs around the clock — about 230 teachers' worth of volume. I had sized
+    it for 25.</p>
+  <p>That estimate still needs a real benchmark. 8–15 minutes of CPU per hour of audio is
+    my figure, not a measurement.</p>
+</div>
+
+<h2>Part two — why this changes the pricing question</h2>
+
+<p>Look at what one teacher actually costs you, at different sizes.</p>
+
+<table>
+  <tr><th>Teachers</th><th class="n">Total cost/mo</th><th class="n">Per teacher</th>
+      <th class="n">Server's share</th></tr>
+  <tr><td>1</td><td class="n">₹6,836</td><td class="n">₹6,836</td><td class="n hot">99%</td></tr>
+  <tr><td>10</td><td class="n">₹7,516</td><td class="n">₹752</td><td class="n hot">89%</td></tr>
+  <tr><td>34</td><td class="n">₹16,770</td><td class="n">₹493</td><td class="n hot">83%</td></tr>
+  <tr><td>100</td><td class="n">₹22,420</td><td class="n">₹224</td><td class="n">62%</td></tr>
+  <tr><td>400</td><td class="n">₹70,276</td><td class="n">₹176</td><td class="n">51%</td></tr>
+</table>
+
+<p>The AI cost of one more teacher is <strong>₹86 a month</strong>. The server cost of one
+  more teacher is <strong>zero</strong> until you outgrow the box, and then it is a cliff.</p>
+
+<div class="card warn">
+  <h3>This is a fixed-cost business pretending to be a variable-cost one</h3>
+  <p>You cannot price this on cost-plus. At one teacher, cost-plus says charge ₹7,000.
+    At four hundred, it says ₹200. Neither is a price.</p>
+  <p>Price it on <strong>breakeven</strong> instead: how many teachers do you need before
+    the thing pays for itself? That number is the one that decides everything.</p>
+</div>
+
+<h2>Where breakeven actually is</h2>
+
+<figure>
+<svg viewBox="0 0 700 320" role="img" aria-label="Revenue overtakes cost at about 34 teachers at 499 rupees per teacher per month.">
+  <g stroke="currentColor" stroke-opacity=".14" stroke-width="1">
+    <line x1="70" y1="275" x2="680" y2="275"/>
+    <line x1="70" y1="182.3" x2="680" y2="182.3"/>
+    <line x1="70" y1="89.5" x2="680" y2="89.5"/>
+  </g>
+  <g font-family="IBM Plex Mono, monospace" font-size="10" fill="currentColor" fill-opacity=".6">
+    <text x="62" y="279" text-anchor="end">₹0</text>
+    <text x="62" y="186" text-anchor="end">₹20k</text>
+    <text x="62" y="93" text-anchor="end">₹40k</text>
+    <text x="70" y="294" text-anchor="middle">0</text>
+    <text x="222.5" y="294" text-anchor="middle">25</text>
+    <text x="375" y="294" text-anchor="middle">50</text>
+    <text x="527.5" y="294" text-anchor="middle">75</text>
+    <text x="680" y="294" text-anchor="middle">100</text>
+    <text x="375" y="312" text-anchor="middle" fill-opacity=".75">teachers</text>
+  </g>
+
+  <!-- cost: pilot box, then the step up to the real setup -->
+  <path d="M70,244.1 L131,240.2 L131,206.1 L680,171.1" fill="none"
+        stroke="#c9741f" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- revenue at 499 -->
+  <line x1="70" y1="275" x2="680" y2="43.6" stroke="#1b5fb8" stroke-width="2.5"/>
+
+  <!-- the crossing -->
+  <circle cx="277" cy="196.8" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/>
+  <line x1="277" y1="196.8" x2="277" y2="275" stroke="currentColor" stroke-opacity=".35"
+        stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="287" y="178" font-family="Archivo, sans-serif" font-size="13" font-weight="600"
+        fill="currentColor">breakeven: 34 teachers</text>
+  <text x="287" y="194" font-family="Source Serif 4, Georgia, serif" font-size="11.5"
+        fill="currentColor" fill-opacity=".62">about one small college department</text>
+
+  <text x="640" y="38" font-family="Archivo, sans-serif" font-size="11.5" font-weight="600"
+        fill="#1b5fb8" text-anchor="end">revenue</text>
+  <text x="672" y="164" font-family="Archivo, sans-serif" font-size="11.5" font-weight="600"
+        fill="#c9741f" text-anchor="end">cost</text>
+
+  <text x="140" y="222" font-family="Source Serif 4, Georgia, serif" font-size="10.5"
+        fill="#c9741f">the step at 10 teachers:</text>
+  <text x="140" y="234" font-family="Source Serif 4, Georgia, serif" font-size="10.5"
+        fill="#c9741f">pilot box → real setup</text>
+</svg>
+<figcaption>At ₹499 per teacher per month. The cost line is nearly flat because almost
+  none of it follows teachers — it is the server sitting there. The step at ten teachers
+  is where you outgrow the single box.</figcaption>
+</figure>
+
+<div class="big">
+  <div class="fig a"><span class="n">34</span>
+    <span class="l">teachers to break even<br />at ₹499/month</span></div>
+  <div class="fig g"><span class="n">55%</span>
+    <span class="l">gross margin<br />at a hundred teachers</span></div>
+  <div class="fig w"><span class="n">₹86</span>
+    <span class="l">what one more teacher<br />actually costs you</span></div>
+</div>
+
+<h2>What to charge</h2>
+
+<div class="card big">
+  <h3>₹499 per teacher per month, billed annually, to the institution</h3>
+  <p>One published price. No volume table. ₹5,988 a year a seat.</p>
+</div>
+
+<p>Here is why that number and not another one.</p>
+
+<table>
+  <tr><th>Price</th><th class="n">Per student/yr</th><th class="n">Breakeven</th>
+      <th class="n">Margin at 100</th><th>Verdict</th></tr>
+  <tr><td class="n">₹299</td><td class="n">₹90</td><td class="n">65</td><td class="n">25%</td>
+      <td>Too cheap. You need 65 teachers before you earn a rupee, and you have none.</td></tr>
+  <tr><td class="n">₹399</td><td class="n">₹120</td><td class="n">44</td><td class="n">44%</td>
+      <td>Defensible, but it buys you nothing. Nobody chooses software on ₹100.</td></tr>
+  <tr style="background:rgba(27,95,184,.07)"><td class="n"><strong>₹499</strong></td>
+      <td class="n">₹150</td><td class="n">34</td><td class="n">55%</td>
+      <td><strong>Breakeven inside one college department, and ₹150 a student a year sits
+        mid-band against the ERPs.</strong></td></tr>
+  <tr><td class="n">₹699</td><td class="n">₹210</td><td class="n">23</td><td class="n">68%</td>
+      <td>Right if you sell to colleges, not centres. Needs procurement and a reference.</td></tr>
+  <tr><td class="n">₹999</td><td class="n">₹300</td><td class="n">7</td><td class="n">78%</td>
+      <td>Only with proof. Somebody must already be renewing before you ask this.</td></tr>
+</table>
+
+<h3>The sanity check: is it worth it to a teacher?</h3>
+
+<p>Thirteen classes a month, an hour of writing-up each, at roughly ₹300 an hour of a
+  teacher's time. That is <strong>₹3,900 a month of value</strong> against a ₹499 price —
+  nearly eight to one.</p>
+
+<p class="note">Above about five to one, price is not the objection you will hear. Below
+  three, it is the only one. At ₹999 you would be at four to one, which is where the
+  conversation gets harder.</p>
+
+<h2>The same number, three ways</h2>
+
+<p>This is the part that matters most in the room, and it costs you nothing.</p>
+
+<table>
+  <tr><th>Say this</th><th class="n">The number</th><th>When</th></tr>
+  <tr><td>Per teacher, per month</td><td class="n">₹499</td>
+      <td><strong>Open with this.</strong> Small, familiar, sounds like a phone bill.</td></tr>
+  <tr><td>Per student, per year</td><td class="n">₹150</td>
+      <td><strong>The one that wins the argument.</strong> Indian school ERPs charge
+        ₹50–500 a student a year, so you are mid-band — and it is a number the owner can
+        put on a fee slip.</td></tr>
+  <tr><td>A 10-teacher centre, per year</td><td class="n">₹59,880</td>
+      <td>What lands on the invoice. Never open with this. Classplus runs roughly
+        ₹15,000–50,000 a year, so you are asking more and must be visibly worth more.</td></tr>
+</table>
+
+<div class="card good">
+  <h3>The unlock nobody will tell you</h3>
+  <p>Indian coaching centres and schools do not fund software out of profit. They fund it
+    out of the fee slip. ₹150 a student a year is a line item a parent will not blink at,
+    and the owner knows it the moment you say it.</p>
+  <p>Give them that arithmetic <strong>unprompted</strong>, before they ask how they will
+    pay for it. It turns a cost conversation into a pass-through conversation.</p>
+</div>
+
+<h2>Five decisions to make now</h2>
+
+<ol class="steps">
+  <li><strong>One price, published.</strong> ₹499 a seat a month, annual. Put it on the
+    website.</li>
+  <li><strong>No discount ladder.</strong> You have no customers and therefore no
+    leverage. A published volume table only teaches your first buyer to ask for it.
+    Negotiate at 250+ seats, with a floor you decide in private.</li>
+  <li><strong>Include the student side.</strong> The tutor, flashcards and practice exams
+    cost you ₹1.74 a student a month. Metering that would cost more in sales friction
+    than it would ever collect. Put a fair-use cap on it and move on.</li>
+  <li><strong>Free pilots for the first three institutions.</strong> Six months, in
+    exchange for a case study and a reference call. <em>State the price up front</em>, so
+    the renewal is not an ambush.</li>
+  <li><strong>Sell seats, not students.</strong> Your value is a teacher's evening back.
+    Price the thing you deliver value to, and keep the student number in your back pocket
+    for the objection.</li>
+</ol>
+
+<h2>What would change this</h2>
+
+<div class="card warn">
+  <p><strong>If teachers record fewer classes than I assumed.</strong> The whole model
+    assumes thirteen a month. At four a month the value ratio drops to 2.4× and ₹499 gets
+    hard to defend. <em>Measure this with your first teacher before you print a price
+    list.</em></p>
+  <p><strong>If they want it per student instead.</strong> Some institutions will. ₹150 a
+    student a year is the same money — just be careful that a 2,000-student college with
+    20 teachers is paying ₹300,000 on that basis against ₹120,000 on seats. Price on
+    whichever basis you quoted; never let them pick after seeing both.</p>
+  <p><strong>The January price rise.</strong> Gemini doubles on 1 January. Today 57% of your AI bill is
+    Gemini — the notes and the voice — so doing nothing costs you about ₹84 a
+    teacher a month. Moving the notes to Groq and the voice to Flash-Lite first makes it
+    close to nothing. It does not change the price you charge.</p>
+</div>
+
+<div class="card">
+  <h3>If you remember one thing</h3>
+  <p>Your cost is a server sitting in Mumbai, not an AI bill. That means the question is
+    never "can I afford one more teacher" — it is <strong>"how do I get to
+    thirty-four"</strong>. Every pricing decision should be judged on whether it gets
+    you there faster.</p>
+</div>
+
+</div>
+</body>
+</html>
