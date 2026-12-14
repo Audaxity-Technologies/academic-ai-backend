@@ -32,6 +32,7 @@ from app.models.course import Course
 from app.models.delivery_nudge import NUDGE_REASONS, DeliveryNudge
 from app.models.user import User
 from app.services.delivery_health_service import build_dashboard
+from app.services.teaching_staff_service import teaching_staff
 from app.services.delivery_repository import collect
 
 router = APIRouter(tags=["Delivery oversight"])
@@ -101,6 +102,23 @@ def delivery(institution_id: UUID,
     dashboard["raised"] = raised
     dashboard["scope_restricted"] = not getattr(context, "institution_wide", True)
     return dashboard
+
+
+@router.get("/{institution_id}/delivery/teaching-staff")
+def teaching_staff_view(institution_id: UUID,
+                        context: TenantContext = Depends(
+                            require_institution_permission("institution.read")),
+                        db: Session = Depends(get_db)):
+    """Every teacher in view, named, with the courses they carry.
+
+    The dashboard beside this is organised by course, so a teacher whose courses
+    are all fine never appears on it, and a teacher carrying no course cannot.
+    Both are things the person accountable for a department needs to see.
+
+    Deliberately not a ranking: the list is ordered by name, nobody is given a
+    score, and the figures are the same plain counts the course rows carry.
+    """
+    return teaching_staff(db, context)
 
 
 @router.post("/{institution_id}/delivery/concerns",
