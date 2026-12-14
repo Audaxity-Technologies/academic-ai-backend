@@ -29,6 +29,7 @@ from app.models.study_plan import StudyGoal, StudySession
 from app.models.question_topic_mapping import QuestionTopicMapping
 from app.models.topic_mastery import TopicMastery
 from app.models.course_lecture_script import CourseLectureScript
+from app.models.note_highlight import NoteHighlight
 from app.models.lecture_script import NoteLectureScript
 from app.models.academic_context import AcademicContext
 from app.models.student_profile import StudentProfile
@@ -74,6 +75,7 @@ __all__ = [
     "QuestionTopicMapping",
     "TopicMastery",
     "CourseLectureScript",
+    "NoteHighlight",
     "NoteLectureScript",
     "AcademicContext",
     "StudentProfile",

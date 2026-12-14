@@ -30,6 +30,7 @@ from app.api.v1.student_progress import router as student_progress_router
 from app.api.v1.mastery import router as mastery_router
 
 from app.api.v1.lecture_scripts import router as lecture_scripts_router
+from app.api.v1.note_highlights import router as note_highlights_router
 from app.api.v1.lecture_voice import router as lecture_voice_router
 from app.api.v1.catchup import router as catchup_router
 from app.api.v1.revision import router as revision_router
@@ -88,6 +89,10 @@ api_router.include_router(mastery_router)
 
 api_router.include_router(revision_router)
 api_router.include_router(catchup_router)
+# /notes/highlights/{id} and /notes/{note_id}/highlights do not collide: the
+# second needs the literal "highlights" in its last segment, which a highlight id
+# never is. Order is therefore not load-bearing here, unlike lecture_voice above.
+api_router.include_router(note_highlights_router)
 api_router.include_router(lecture_scripts_router)
 # lecture_voice_router is registered above, ahead of notes_router, for the reason
 # given there.
