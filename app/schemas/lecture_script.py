@@ -238,3 +238,58 @@ class LectureScriptRequest(BaseModel):
     language: LectureLanguage | None = None
     # Regenerate even if a script already exists for this revision.
     refresh: bool = False
+
+
+# ---- a lecture across several notes ------------------------------------------
+# The same beats and anchors, but spanning a stretch of a course instead of one
+# note. Every anchor carries its source's position as an `n{i}:` prefix, so the
+# player can tell which note to scroll to; `sources[i]` says which note that is.
+
+
+class LectureSource(BaseModel):
+    """One note a combined lecture speaks from, and where it sits in the course."""
+
+    note_id: UUID
+    title: str | None = None
+    # Its place in teaching order, so the player can say "Lecture 4 of this module".
+    number: int = 0
+    revision: str | None = None
+    # False when this note was reached but could not be lectured from. Shown to the
+    # student rather than hidden: a lecture that quietly skipped a class is worse
+    # than one that says which class it skipped.
+    spoken: bool = True
+
+
+class CourseLectureRequest(BaseModel):
+    """What the student asked for: how much of the course, and how long they have."""
+
+    # How far back to teach from. "this" is the note alone, "module" its syllabus
+    # unit, "all_previous" everything up to and including it.
+    scope: Literal["this", "module", "all_previous"] = "module"
+    # The student's own constraint — "half an hour on this module".
+    target_minutes: int = Field(default=30, ge=5, le=120)
+    style: Literal["beginner", "detailed", "exam_oriented", "example_based"] | None = None
+    language: LectureLanguage | None = None
+    refresh: bool = False
+
+
+class CourseLectureResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    note_id: UUID
+    course_id: UUID
+    scope: str
+    target_minutes: int
+    style: str
+    language: str
+    sources: list[LectureSource]
+    opening: str
+    closing: str | None = None
+    # Chapters are returned as written rather than re-validated here: their anchors
+    # carry the `n{i}` prefix, which `LectureChapter` has no idea about.
+    chapters: list[dict]
+    beats: int
+    estimated_seconds: int
+    stale: bool = False
+    generated_at: datetime

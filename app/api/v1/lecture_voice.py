@@ -21,6 +21,7 @@ from app.services.lecture_voice_service import (
     VoiceUnavailable, engine_available, engine_problem, server_voices,
     supported_languages, synthesize,
 )
+from app.services import course_lecture_service as course_lecture
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
 
@@ -32,6 +33,23 @@ def readable_note(db: Session, user: User, note_id: UUID):
     if note is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
     return authorize_note(db, user, note)
+
+
+def script_lines(script) -> list[str]:
+    """Every spoken line of a stored lecture, in playing order.
+
+    Shared by both kinds of lecture because the position in this list is what the
+    player's `flatten` counts: opening first, then every beat of every chapter, then
+    the closing. If the two ever disagreed, the audio would speak a different line
+    from the one being captioned.
+    """
+    lines: list[str] = [script.opening]
+    for chapter in script.chapters or []:
+        for item in (chapter or {}).get("beats") or []:
+            lines.append(str((item or {}).get("speech") or ""))
+    if script.closing:
+        lines.append(script.closing)
+    return lines
 
 
 @router.get("/lecture-voices")
@@ -107,13 +125,7 @@ def beat_audio(note_id: UUID, beat: int,
             status.HTTP_404_NOT_FOUND,
             f"No lecture has been written for these notes in {language}")
 
-    lines: list[str] = [script.opening]
-    for chapter in script.chapters or []:
-        for item in (chapter or {}).get("beats") or []:
-            lines.append(str((item or {}).get("speech") or ""))
-    if script.closing:
-        lines.append(script.closing)
-
+    lines = script_lines(script)
     if beat < 0 or beat >= len(lines):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such beat in this lecture")
 
@@ -132,4 +144,55 @@ def beat_audio(note_id: UUID, beat: int,
             "Cache-Control": "private, max-age=86400",
             "X-Synthesised-Now": "true" if synthesised else "false",
         },
+    )
+
+
+@router.get("/{note_id}/course-lecture/audio/{beat}")
+def course_beat_audio(note_id: UUID, beat: int,
+                      scope: str = "module",
+                      target_minutes: int = 30,
+                      style: str | None = None,
+                      language: str = Query(DEFAULT_LANGUAGE, min_length=2,
+                                            max_length=12),
+                      voice: str | None = None,
+                      db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """One beat of a lecture that spans several notes.
+
+    The same rule as the per-note route, for the same reason: the text is looked up in
+    the stored script by position and never taken from the caller, so this cannot be
+    used as a free text-to-speech service. Access is still the starting note's own.
+
+    The scope and the length are part of which script this is, so they are part of the
+    lookup. Omitting them would serve audio from whichever lecture happened to exist and
+    speak lines the player is not showing.
+    """
+    if language not in LANGUAGES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"'{language}' is not a language lectures are written in")
+
+    note = readable_note(db, user, note_id)
+    scope, minutes, style, language = course_lecture.checked_request(
+        scope, target_minutes, style or DEFAULT_STYLE, language)
+    script = course_lecture.existing_lecture(db, note.id, scope, minutes, style,
+                                             language)
+    if script is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"No lecture has been written for this in {language}")
+
+    lines = script_lines(script)
+    if beat < 0 or beat >= len(lines):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such beat in this lecture")
+
+    try:
+        path, synthesised = synthesize(lines[beat], language=language, voice=voice)
+    except VoiceUnavailable as unavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            str(unavailable)) from unavailable
+
+    return FileResponse(
+        path, media_type="audio/wav",
+        headers={"Cache-Control": "private, max-age=86400",
+                 "X-Synthesised-Now": "true" if synthesised else "false"},
     )
