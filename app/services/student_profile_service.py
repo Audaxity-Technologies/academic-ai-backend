@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.constants import NoteStatus, UserRole
 from app.models.academic_context import AcademicContext
@@ -37,7 +38,13 @@ def get_profile(db, user, *, create=True) -> StudentProfile | None:
     if profile is None and create:
         profile = StudentProfile(user_id=user.id)
         db.add(profile)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # A page asks for the profile more than once on a first visit, and the
+            # other request created it first. Theirs is the same empty profile.
+            db.rollback()
+            return db.get(StudentProfile, user.id)
         db.refresh(profile)
     return profile
 
