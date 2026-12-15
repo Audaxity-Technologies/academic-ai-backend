@@ -1,3 +1,10 @@
+## Setting up
+
+New to this repository, or setting it up on another machine? See
+[the onboarding guide](docs/ONBOARDING.md) for the database, the environment, the
+migrations and the seed data, and for how to get the dry-run course onto a second
+machine. A clone has no data in it: the guide is what fills it.
+
 
 ## Syllabus intelligence
 
