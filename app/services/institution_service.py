@@ -11,6 +11,7 @@ from app.models.institution import (
     COLLEGE,
     INSTITUTION_TYPES,
     MEMBERSHIP_ACTIVE,
+    ROLE_ADMINISTRATOR,
     ROLE_OWNER,
     SCHOOL,
     STATUS_ACTIVE,
@@ -26,6 +27,7 @@ from app.schemas.institution import (
     InstitutionSettingsUpdate,
     InstitutionUpdate,
 )
+from app.services.institution_scope import active_assignments
 
 DEFAULT_HIERARCHIES = {
     SCHOOL: {
@@ -242,6 +244,9 @@ class InstitutionService:
         items = []
         for m in memberships:
             inst = m.institution
+            runs_it = m.role in (ROLE_OWNER, ROLE_ADMINISTRATOR)
+            scoped = ([] if runs_it
+                      else active_assignments(self.db, inst.id, user_id))
             items.append({
                 "id": inst.id,
                 "name": inst.name,
@@ -251,6 +256,10 @@ class InstitutionService:
                 "status": inst.status,
                 "my_role": m.role,
                 "my_membership_status": m.status,
+                # A head of department is a plain member holding a scoped role, so
+                # the membership role alone cannot say who the oversight pages are for.
+                "has_oversight": runs_it or bool(scoped),
+                "oversight_role": scoped[0].role if scoped else None,
                 "created_at": inst.created_at,
             })
 

@@ -139,6 +139,11 @@ def resolve_scope(db: Session, context) -> VisibleScope:
         elif assignment.role == ROLE_ACADEMIC_COORDINATOR and assignment.academic_group_id:
             group_roots.add(assignment.academic_group_id)
 
+    # Campuses held in their own right. `campus_ids` is widened below with campuses
+    # that only give context, and those must never be used to reach groups: doing so
+    # showed a department head every other department on their campus.
+    administered_campuses = frozenset(campus_ids)
+
     # A campus administrator sees the departments and groups of their campus.
     if campus_ids:
         department_ids |= set(db.scalars(select(Department.id).where(
@@ -157,10 +162,10 @@ def resolve_scope(db: Session, context) -> VisibleScope:
     group_ids = descendant_group_ids(db, context.institution_id, group_roots)
 
     # Groups reachable through a campus or department assignment.
-    if campus_ids or department_ids:
+    if administered_campuses or department_ids:
         clauses = []
-        if campus_ids:
-            clauses.append(AcademicGroup.campus_id.in_(campus_ids))
+        if administered_campuses:
+            clauses.append(AcademicGroup.campus_id.in_(administered_campuses))
         if department_ids:
             clauses.append(AcademicGroup.department_id.in_(department_ids))
         from sqlalchemy import or_

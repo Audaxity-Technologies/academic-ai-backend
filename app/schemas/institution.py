@@ -105,6 +105,8 @@ class InstitutionWithMembershipResponse(BaseModel):
     status: str
     my_role: str
     my_membership_status: str
+    has_oversight: bool = False
+    oversight_role: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

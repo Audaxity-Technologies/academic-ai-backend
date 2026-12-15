@@ -44,6 +44,7 @@ from app.models.institution import (
 from app.models.user import User
 from app.services.academic_structure_service import AcademicStructureService
 from app.services.institution_scope import resolve_scope
+from app.services.institution_service import InstitutionService
 
 TABLES = [
     User.__table__, Institution.__table__, InstitutionSettings.__table__,
@@ -189,6 +190,44 @@ def test_a_campus_admin_is_held_to_their_campus(db, world):
     assert world["physics"].id in scope.department_ids
     assert world["history"].id not in scope.department_ids
     assert world["southern"].id not in scope.group_ids
+
+
+def test_a_department_head_does_not_gain_the_campus_around_them(db, world):
+    # Two departments on one campus. The head of one was shown the other's groups,
+    # and through them its courses, teachers and student figures.
+    chemistry = Department(id=uuid.uuid4(), institution_id=world["institution"].id,
+                           campus_id=world["north"].id, name="Chemistry",
+                           status=STATUS_ACTIVE)
+    db.add(chemistry)
+    db.flush()
+    neighbour = AcademicGroup(id=uuid.uuid4(), institution_id=world["institution"].id,
+                              campus_id=world["north"].id, department_id=chemistry.id,
+                              name="Chemistry Year 1", group_type="year",
+                              status=STATUS_ACTIVE)
+    db.add(neighbour)
+    db.commit()
+
+    scope = resolve_scope(db, context_for(world, "dept_head"))
+    assert world["year_one"].id in scope.group_ids
+    assert chemistry.id not in scope.department_ids
+    assert neighbour.id not in scope.group_ids
+    # The campus is still named, so the department can be placed.
+    assert world["north"].id in scope.campus_ids
+    # A campus administrator does oversee both.
+    assert neighbour.id in resolve_scope(
+        db, context_for(world, "campus_admin")).group_ids
+
+
+@pytest.mark.parametrize(("label", "oversees", "role"), [
+    ("owner", True, None),
+    ("dept_head", True, ROLE_DEPARTMENT_HEAD),
+    ("unscoped", False, None),
+])
+def test_the_institution_list_says_who_has_oversight(db, world, label, oversees, role):
+    user, _ = world["people"][label]
+    items, _ = InstitutionService(db).list_user_institutions(user.id)
+    assert items[0]["has_oversight"] is oversees
+    assert items[0]["oversight_role"] == role
 
 
 def test_a_coordinator_inherits_descendants_but_never_climbs(db, world):
