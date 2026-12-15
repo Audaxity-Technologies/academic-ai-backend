@@ -32,8 +32,10 @@ from app.models.course import Course
 from app.models.delivery_nudge import NUDGE_REASONS, DeliveryNudge
 from app.models.user import User
 from app.services.delivery_health_service import build_dashboard
+from app.services.student_oversight_service import student_oversight
 from app.services.teaching_staff_service import teaching_staff
 from app.services.delivery_repository import collect
+from app.services.institution_scope import resolve_scope
 
 router = APIRouter(tags=["Delivery oversight"])
 
@@ -100,7 +102,7 @@ def delivery(institution_id: UUID,
             "acknowledged": nudge.acknowledged_at is not None,
         })
     dashboard["raised"] = raised
-    dashboard["scope_restricted"] = not getattr(context, "institution_wide", True)
+    dashboard["scope_restricted"] = not resolve_scope(db, context).institution_wide
     return dashboard
 
 
@@ -119,6 +121,19 @@ def teaching_staff_view(institution_id: UUID,
     score, and the figures are the same plain counts the course rows carry.
     """
     return teaching_staff(db, context)
+
+
+@router.get("/{institution_id}/delivery/student-progress")
+def student_progress_view(institution_id: UUID,
+                          context: TenantContext = Depends(
+                              require_institution_permission("institution.read")),
+                          db: Session = Depends(get_db)):
+    """How each course's students are getting on, as a group.
+
+    Scoped like every other read here, so a member with no oversight gets no courses.
+    No student is named, and a group below the institution's minimum is withheld.
+    """
+    return student_oversight(db, context)
 
 
 @router.post("/{institution_id}/delivery/concerns",

@@ -80,6 +80,12 @@ class Flag:
                 "summary": self.summary, "detail": self.detail}
 
 
+def _percent(value: float) -> str:
+    """Rounded half up, as the screen rounds. Python's own formatting rounds half to
+    even, so one course read "13%" in its figures and "12%" in the sentence below."""
+    return f"{int(value * 100 + 0.5)}%"
+
+
 def _days_between(earlier: datetime | date | None, later: date) -> int | None:
     if earlier is None:
         return None
@@ -187,14 +193,14 @@ def assess(*, lectures: int, published: int, last_lecture: date | None,
         if behind > SCHEDULE_SLACK:
             flags.append(Flag(
                 "behind_syllabus", "attention",
-                f"{coverage:.0%} of the syllabus covered, {elapsed:.0%} of term gone",
-                f"Coverage trails the calendar by {behind:.0%}. Some lag is normal "
+                f"{_percent(coverage)} of the syllabus covered, {_percent(elapsed)} of term gone",
+                f"Coverage trails the calendar by {_percent(behind)}. Some lag is normal "
                 "late in a term when time goes to revision; this is beyond that.",
             ))
         elif behind > SCHEDULE_SLACK / 2:
             flags.append(Flag(
                 "behind_syllabus", "watch",
-                f"{coverage:.0%} covered against {elapsed:.0%} of term",
+                f"{_percent(coverage)} covered against {_percent(elapsed)} of term",
                 "Slightly behind the calendar. Worth a word rather than an "
                 "intervention.",
             ))

@@ -402,7 +402,10 @@ def test_concern_history_covers_only_courses_the_viewer_can_see(monkeypatch):
     from app.api.v1.institutions import delivery_router
 
     monkeypatch.setattr(delivery_router, "build_dashboard", lambda courses, today: {})
-    context = SimpleNamespace(institution_wide=True)
+    # A department head's scope: the page has to be told it is a partial view.
+    monkeypatch.setattr(delivery_router, "resolve_scope",
+                        lambda db, context: SimpleNamespace(institution_wide=False))
+    context = SimpleNamespace()
     institution = uuid4()
 
     # Sees no courses: no history query at all, and nothing raised.
@@ -410,6 +413,7 @@ def test_concern_history_covers_only_courses_the_viewer_can_see(monkeypatch):
     db = Mock()
     result = delivery_router.delivery(institution, "UTC", context, db)
     assert result["raised"] == {}
+    assert result["scope_restricted"] is True
     db.execute.assert_not_called()
 
     # Sees one course: the history query is limited to it.

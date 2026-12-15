@@ -46,19 +46,18 @@ from app.models.user import User
 from app.services.delivery_repository import collect
 from app.services.institution_scope import resolve_scope
 
-# Membership roles that mean "this person oversees teaching". The plain member role
-# is not one of them: it is what a student carries too, so it cannot stand for staff
-# on its own. A teacher is found by their account role instead, because that is what
-# the rest of the system uses to decide who may teach.
-OVERSIGHT_ROLES = ("owner", "administrator", "staff")
+# Membership roles that run the institution. Their accounts are teaching accounts, but
+# with no course of their own they are not "a teacher with no course assigned": a
+# registrar was being listed as one. One who does teach is found through their course.
+ADMINISTRATIVE_ROLES = ("owner", "administrator")
 
 
 def _staff_members(db: Session, institution_id: UUID) -> list[User]:
     """Everyone in this institution who could be carrying teaching.
 
-    Includes the heads themselves: a head of department who also teaches a course
-    is extremely common, and leaving them out of their own staff list is how their
-    own backlog goes unnoticed.
+    Includes heads of department, who are ordinary members and very often teach.
+    Owners and administrators are not added here; one who teaches a course is already
+    listed as its teacher, so their own backlog still shows.
     """
     rows = db.execute(
         select(User, InstitutionMembership.role)
@@ -71,10 +70,7 @@ def _staff_members(db: Session, institution_id: UUID) -> list[User]:
         role_name = str(getattr(role, "value", role)).lower()
         teaches = str(getattr(user.role, "value", user.role)).lower() == \
             str(UserRole.TEACHER.value).lower()
-        # Either they oversee teaching here, or their account is a teaching one.
-        # A teacher is ordinarily a plain member of the institution, so the
-        # membership role alone would miss exactly the people this list is for.
-        if role_name in OVERSIGHT_ROLES or teaches:
+        if teaches and role_name not in ADMINISTRATIVE_ROLES:
             staff.append(user)
     return staff
 
