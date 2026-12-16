@@ -20,6 +20,7 @@ from app.api.v1 import student_progress as progress
 from app.api.v1 import mastery as mastery_api
 from app.api.v1.syllabus.router import course_router as syllabus_courses, router as syllabus_router
 from app.core.constants import NoteStatus, UserRole
+from app.services.storage import get_storage
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
 from app.services.course_service import CourseService
@@ -320,9 +321,13 @@ def test_edit_regenerates_files_and_returns_to_draft(environment, monkeypatch, t
     response = e.client.put(f"/api/v1/notes/{e.note.id}", json={"title": content["title"], "content": content, "status": "approved"})
     assert response.status_code == 200
     assert response.json()["status"] == "draft"
-    from pathlib import Path
-    assert Path(e.note.pdf_path).read_bytes().startswith(b"%PDF")
-    rendered = Path(e.note.html_path).read_text(encoding="utf-8")
+    # pdf_path and html_path hold storage keys now, not filesystem paths, so the
+    # revision is read back through the same seam the download endpoint uses.
+    from app.services.storage import get_storage
+
+    store = get_storage()
+    assert store.get(e.note.pdf_path).startswith(b"%PDF")
+    rendered = store.get(e.note.html_path).decode("utf-8")
     assert "<script>alert('test')</script>" not in rendered
     assert "&lt;script&gt;" in rendered
     assert "Edited &lt;lecture&gt;" in rendered
@@ -331,17 +336,20 @@ def test_edit_regenerates_files_and_returns_to_draft(environment, monkeypatch, t
 def test_an_upload_is_stored_and_queued(environment, monkeypatch, tmp_path):
     from app.core.constants import LectureSourceType
     e = environment
-    folder = tmp_path / "uploads"; folder.mkdir()
-    monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+    from app.services.storage import get_storage
+
     service, queued = _stub_submission(e, monkeypatch, tmp_path)
     response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id), "title": "Test lecture"}, files={"file": ("lecture.wav", b"test audio", "audio/wav")})
     assert response.status_code == 202
     assert response.json()["status"] == "processing"
     assert service.create_lecture.call_args.kwargs["source_type"] == LectureSourceType.AUDIO
     assert len(queued) == 1
-    saved = list(folder.iterdir())
-    assert len(saved) == 1 and saved[0].name != "lecture.wav"
-    assert saved[0].read_bytes() == b"test audio"
+    # source_path holds a storage key now. The recording is kept under a generated
+    # name, never under the one the browser sent, and the bytes are intact.
+    key = service.create_lecture.call_args.kwargs["source_path"]
+    assert key.endswith(".wav") and "lecture.wav" not in key
+    assert key.startswith("institutions/")
+    assert get_storage().get(key) == b"test audio"
 
 
 def test_the_background_run_transcribes_audio_and_saves_both(monkeypatch, tmp_path):
@@ -349,7 +357,10 @@ def test_the_background_run_transcribes_audio_and_saves_both(monkeypatch, tmp_pa
     from app.services import lecture_processing
     lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
     lecture.source_type = LectureSourceType.AUDIO
-    lecture.source_path = "uploads/lecture.wav"
+    lecture.source_path = "recordings/lecture.wav"
+    # The recording has to be in the store for processing to fetch it, even though
+    # the pipeline itself is stubbed below.
+    get_storage().put(lecture.source_path, b"audio")
     content = {"title": "Spoken", "summary": "", "learning_objectives": [],
                "sections": [{"heading": "Spoken point", "body": "What the lecturer said."}],
                "questions_and_answers": [], "revision_summary": None}
@@ -626,8 +637,7 @@ def test_a_class_that_was_never_told_cannot_be_recorded(environment, monkeypatch
     leave it in place and watch a real submission bounce off it.
     """
     e = environment
-    folder = tmp_path / "uploads"; folder.mkdir()
-    monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+    store = tmp_path / "storage"
 
     response = e.client.post(
         "/api/v1/lectures/upload",
@@ -636,20 +646,21 @@ def test_a_class_that_was_never_told_cannot_be_recorded(environment, monkeypatch
 
     assert response.status_code == 409
     assert "has not been told" in response.json()["detail"]
-    # And nothing was written while being refused.
-    assert list(folder.iterdir()) == []
+    # And nothing was kept while being refused: the consent gate runs before a byte
+    # reaches the store.
+    assert not store.exists() or list(store.rglob("*.wav")) == []
 
 
 def test_a_refused_upload_leaves_no_file_behind(environment, monkeypatch, tmp_path):
     e = environment
-    folder = tmp_path / "uploads"; folder.mkdir()
-    monkeypatch.setattr(lectures, "UPLOAD_DIR", folder)
+    store = tmp_path / "storage"
     # The refusal under test is the empty file, not the consent gate.
     monkeypatch.setattr(lectures.RecordingConsentService, "require_notice",
                         lambda self, course_id: None)
     response = e.client.post("/api/v1/lectures/upload", data={"course_id": str(e.course.id)}, files={"file": ("lecture.wav", b"", "audio/wav")})
     assert response.status_code == 422
-    assert list(folder.iterdir()) == []
+    # Neither a stored object nor a stray temporary file survives the refusal.
+    assert not store.exists() or list(store.rglob("*.wav")) == []
 
 
 def _failed_lecture(e, source_type, **extra):
@@ -681,11 +692,14 @@ def test_a_failed_recording_is_retried_only_while_its_file_is_kept(environment, 
     from app.core.constants import LectureSourceType
     e = environment
     _, queued = _stub_submission(e, monkeypatch, tmp_path)
-    audio = tmp_path / "lecture.webm"
-    lecture = _failed_lecture(e, LectureSourceType.AUDIO, source_path=str(audio), transcript=None)
+    from app.services.storage import get_storage
+
+    key = "institutions/independent/courses/c/recordings/lecture.webm"
+    lecture = _failed_lecture(e, LectureSourceType.AUDIO, source_path=key, transcript=None)
     gone = e.client.post(f"/api/v1/lectures/{lecture.id}/retry")
     assert gone.status_code == 409 and "no longer stored" in gone.json()["detail"]
-    audio.write_bytes(b"audio")
+    # Once the recording is back in the store, the retry is allowed again.
+    get_storage().put(key, b"audio")
     assert e.client.post(f"/api/v1/lectures/{lecture.id}/retry").status_code == 202
     assert len(queued) == 1
 
@@ -707,7 +721,8 @@ def test_an_audio_lecture_is_transcribed_with_its_planned_topics(monkeypatch, tm
     from app.services import lecture_processing
     lecture, db, service, aligned = _processing_world(monkeypatch, tmp_path)
     lecture.source_type = LectureSourceType.AUDIO
-    lecture.source_path = "lecture.wav"
+    lecture.source_path = "recordings/planned.wav"
+    get_storage().put(lecture.source_path, b"audio")
     lecture.planned_class_id = uuid4()
     db.scalars.return_value.all.return_value = ["Reflexive pronouns", "Intensive pronouns"]
     seen = {}

@@ -5,6 +5,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -12,11 +13,13 @@ from sqlalchemy import select
 from app.ai.llm.llm_client import llm_client
 from app.ai.syllabus.alignment import topic_scope
 from app.ai.syllabus.parser import SyllabusParser
+from app.models.course import Course
 from app.models.question_paper import QuestionPaper
 from app.models.syllabus import SyllabusTopic
 from app.rag.embeddings import embed_documents
 from app.schemas.question_paper import ExtractedPage, PaperQuestion
 from app.services.course_service import CourseService
+from app.services.storage import course_key, get_storage
 from app.services.syllabus_alignment_service import active_version
 
 logger = logging.getLogger(__name__)
@@ -170,15 +173,27 @@ class QuestionPaperService:
                 warnings.append("Syllabus matching failed. The extracted questions were saved.")
         else:
             warnings.append("No syllabus topic embeddings are available for this course.")
+        # The PDF parsed, so it is worth keeping. Only now does it reach the store,
+        # under a key scoped to its institution and course; `storage_path` holds that
+        # key, where it used to hold a filesystem path.
+        course = self.db.get(Course, course_id)
+        key = course_key(getattr(course, "institution_id", None), course_id,
+                         "question-papers", f"{uuid4().hex}.pdf")
+        get_storage().put(key, file_path, content_type="application/pdf")
         paper = QuestionPaper(
             user_id=self.user.id, course_id=course_id, filename=filename, sha256=digest,
-            storage_path=str(file_path.resolve()), exam_year=exam_year,
+            storage_path=key, exam_year=exam_year,
             syllabus_document_id=version,
             questions=[question.model_dump(mode="json") for question in questions],
             warnings=warnings,
         )
         self.db.add(paper)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except Exception:
+            # No row means nothing can ever reach this object again.
+            get_storage().delete(key)
+            raise
         return paper
 
     def match_topics(self, questions, scope):

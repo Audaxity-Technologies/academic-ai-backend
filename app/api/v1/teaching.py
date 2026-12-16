@@ -13,6 +13,7 @@ enough that holding the request open would hit the client's timeout — the fail
 audit of this codebase found in the lecture upload path, and not one worth repeating.
 """
 import logging
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -45,6 +46,7 @@ from app.schemas.teaching_plan import (
     UpdateClassRequest,
 )
 from app.services.class_coverage_service import class_delivery
+from app.services.stored_files import serve_stored_file
 from app.services.class_material_service import (
     ClassMaterialService,
     MaterialConflict,
@@ -460,16 +462,17 @@ def download_material(material_id: UUID, db: Session = Depends(get_db),
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Material not found.")
     owned_class(db, user, material.planned_class_id)
     try:
-        target = service.resolved_file(material)
+        stored = service.stored_file(material)
     except MaterialConflict as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
     planned = db.get(PlannedClass, material.planned_class_id)
-    name = f"class-{planned.sequence}-{material.kind}{target.suffix}"
-    return FileResponse(
-        target,
-        media_type=MEDIA_TYPES.get(target.suffix.lower(), FALLBACK_MEDIA_TYPE),
-        filename=name,
+    suffix = Path(stored).suffix.lower()
+    name = f"class-{planned.sequence}-{material.kind}{suffix}"
+    return serve_stored_file(
+        stored, filename=name,
+        media_type=MEDIA_TYPES.get(suffix, FALLBACK_MEDIA_TYPE),
+        missing="The generated file is no longer available. Retry it.",
     )
 
 

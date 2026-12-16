@@ -18,12 +18,12 @@ from app.schemas.syllabus_document import (
     SyllabusTopicNodeResponse, SyllabusUnitResponse,
 )
 from app.services.course_service import CourseService
+from app.services.stored_files import received_upload
 from app.services.syllabus_document_service import DocumentConflict, SyllabusDocumentService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/syllabus", tags=["Syllabus"])
 course_router = APIRouter(prefix="/courses", tags=["Syllabus"])
-UPLOAD_DIR = Path("uploads/syllabi")
 
 
 @course_router.post("/{course_id}/syllabus/upload", response_model=SyllabusDocumentResponse, status_code=201)
@@ -61,27 +61,19 @@ def store_upload(course_id, file, db, user):
     suffix = Path(filename).suffix.lower()
     if suffix not in FORMATS or len(filename) > 255:
         raise HTTPException(422, "Choose a PDF, DOCX, or TXT file with a valid filename.")
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    path = UPLOAD_DIR / f"{uuid4().hex}{suffix}"
-    try:
-        with path.open("xb") as buffer:
-            size = 0
-            while chunk := file.file.read(1024 * 1024):
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise HTTPException(413, "Syllabus files must be at most 50 MiB.")
-                buffer.write(chunk)
-        SyllabusParser().validate(path)
-        return SyllabusDocumentService(db).upload_document(course_id, path, filename)
-    except ValueError as exc:
-        discard_upload(path)
-        raise HTTPException(422, str(exc)) from exc
-    except Exception:
-        db.rollback()
-        discard_upload(path)
-        raise
-    finally:
-        file.file.close()
+    # Validated on a temporary file, because the parser needs a real path, and only
+    # stored once it is known to be a syllabus this system can read.
+    with received_upload(file, max_bytes=MAX_BYTES, suffix=suffix,
+                         too_large="Syllabus files must be at most 50 MiB.") as (
+            path, _size, _digest):
+        try:
+            SyllabusParser().validate(path)
+            return SyllabusDocumentService(db).upload_document(course_id, path, filename)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception:
+            db.rollback()
+            raise
 
 
 def get_document(db, user, document_id, *, write=False):

@@ -19,6 +19,7 @@ real fix and is a known gap, not something this service pretends to solve.
 """
 import logging
 from datetime import UTC, datetime, timedelta
+import tempfile
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -48,9 +49,14 @@ from app.models.teaching_plan import (
     PlannedClassTopic,
 )
 from app.schemas.deck import DeckPlan
+from app.services.storage import build_key, get_storage
+from app.services.stored_files import stored_file_available
 
 logger = logging.getLogger(__name__)
 
+# Only for rows written before materials moved into the object store:
+# `stored_file` reads those through the legacy path, and nothing writes
+# here any more.
 MATERIAL_DIR = Path("outputs/class_materials")
 # How a material is named in a message a teacher reads ("ppt" is an internal key).
 KIND_LABELS = {"ppt": "slides", "teaching_pdf": "teaching PDF"}
@@ -299,15 +305,21 @@ class ClassMaterialService:
                     **neighbours,
                 )
             file_path = None
+            # Generated into a temporary directory and then stored, so the file
+            # outlives the process that made it. `file_path` holds a storage key;
+            # rows written before this still hold a path and are still served.
+            workspace = tempfile.TemporaryDirectory()
+            scratch = Path(workspace.name)
             if kind == "teaching_pdf":
                 footer = " · ".join(filter(None, [
                     f"{course.name} ({course.code})" if course.code else course.name,
                     f"Class {planned_class.sequence} of {total}",
                     "Audaxity",
                 ]))
-                file_path = str(render_teaching_pdf(
-                    content, MATERIAL_DIR / f"{material.id}.pdf", footer=footer,
-                ))
+                made = render_teaching_pdf(
+                    content, scratch / f"{material.id}.pdf", footer=footer,
+                )
+                file_path = self._store_material(material.id, Path(made))
             if kind == "ppt":
                 footer = " · ".join(filter(None, [
                     f"{course.name} ({course.code})" if course.code else course.name,
@@ -316,15 +328,17 @@ class ClassMaterialService:
                 # Images are retrieved after the plan is validated and before the
                 # deck is drawn; what was found (and its licence) is stored with the
                 # content so the credits survive a re-render.
-                asset_dir = MATERIAL_DIR / "assets" / str(material.id)
+                asset_dir = scratch / "assets" 
                 plan = fetch_images(DeckPlan.model_validate(content), asset_dir)
                 content = plan.model_dump(mode="json")
-                file_path = str(build_deck(
+                made = build_deck(
                     plan,
-                    MATERIAL_DIR / f"{material.id}.pptx",
+                    scratch / f"{material.id}.pptx",
                     footer=footer,
                     asset_root=asset_dir,
-                ))
+                )
+                file_path = self._store_material(material.id, Path(made))
+            workspace.cleanup()
             self._publish(material_id, attempt, content, meta, file_path)
         except UnusableMaterial as exc:
             self._fail(material_id, attempt, str(exc))
@@ -403,20 +417,24 @@ class ClassMaterialService:
             self.db.commit()
         return len(stalled)
 
-    def resolved_file(self, material: ClassMaterial) -> Path:
-        """The file for a material, checked to be inside the materials directory.
+    def _store_material(self, material_id: UUID, made: Path) -> str:
+        """Keep a generated material and return its storage key."""
+        key = build_key("class-materials", str(material_id), made.name)
+        get_storage().put(key, made)
+        return key
 
-        Same containment check as the note PDF download: a stored path is treated as
-        untrusted when it is used to open a file, so a bad row cannot read anything
-        outside this one directory.
+    def stored_file(self, material: ClassMaterial) -> str:
+        """The stored value for a material, once it is known to exist.
+
+        A stored value is still treated as untrusted: `serve_stored_file` refuses
+        anything that points outside the storage root, exactly as the old
+        containment check did for the materials directory.
         """
         if not material.file_path:
             raise MaterialConflict("This material has no downloadable file.")
-        root = MATERIAL_DIR.resolve()
-        target = Path(material.file_path).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
+        if not stored_file_available(material.file_path):
             raise MaterialConflict("The generated file is no longer available. Retry it.")
-        return target
+        return material.file_path
 
 
 def run_material_generation(material_id: UUID, attempt: UUID) -> None:

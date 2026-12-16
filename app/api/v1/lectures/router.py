@@ -21,7 +21,10 @@ from app.core.constants import (
 from app.database.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.lecture import LectureProgress, LectureResponse
+from app.models.course import Course
 from app.services.course_service import CourseService
+from app.services.storage import course_key, get_storage
+from app.services.stored_files import received_upload, stored_file_available
 from app.services.material_access import authorize_note
 from app.services.note_service import NoteService
 from app.services.job_queue import enqueue_lecture
@@ -38,12 +41,6 @@ router = APIRouter(
     prefix="/lectures",
     tags=["Lectures"],
 )
-
-UPLOAD_DIR = Path("uploads")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-OUTPUT_DIR = Path("outputs")
-OUTPUT_DIR.mkdir(exist_ok=True)
 
 DEBUG_DIR = Path("debug_outputs")
 DEBUG_DIR.mkdir(exist_ok=True)
@@ -122,42 +119,42 @@ def upload_lecture(
     # recorded does not get recorded. After the file check, so that a wrong file
     # is named as a wrong file rather than answered with a consent error.
     RecordingConsentService(db).require_notice(course_id)
-    file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}{extension}"
-    digest = hashlib.sha256()
     claim_key = None
+    stored_key = None
+    course = db.get(Course, course_id)
+    # The recording lands on a temporary file first, so the size limit is enforced as
+    # the bytes arrive, and only a complete upload reaches the store.
+    with received_upload(file, max_bytes=250 * 1024 * 1024, suffix=extension,
+                         too_large="Audio must be smaller than 250 MB") as (
+            temporary, size, digest):
+        try:
+            if size == 0:
+                raise HTTPException(status_code=422, detail="The audio file is empty")
+            # The same recording uploaded again while it is still being processed
+            # (a double click) is refused rather than processed twice.
+            claim_key = hold(course_id, digest)
 
-    try:
-        size = 0
-        with file_path.open("wb") as buffer:
-            while chunk := file.file.read(1024 * 1024):
-                size += len(chunk)
-                digest.update(chunk)
-                if size > 250 * 1024 * 1024:
-                    raise HTTPException(status_code=413, detail="Audio must be smaller than 250 MB")
-                buffer.write(chunk)
-        if size == 0:
-            raise HTTPException(status_code=422, detail="The audio file is empty")
-        # The same recording uploaded again while it is still being processed
-        # (a double click) is refused rather than processed twice.
-        claim_key = hold(course_id, digest.hexdigest())
+            stored_key = course_key(getattr(course, "institution_id", None), course_id,
+                                    "recordings", f"{uuid.uuid4().hex}{extension}")
+            get_storage().put(stored_key, temporary)
 
-        lecture = LectureService(db).create_lecture(
-            course_id=course_id,
-            title=title or UNTITLED_LECTURE,
-            source_type=LectureSourceType.AUDIO,
-            source_path=str(file_path),
-            planned_class_id=linked_class,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        if claim_key is not None:
-            release(claim_key)
-        # Refused or failed before the lecture was saved: nothing refers to the file.
-        file_path.unlink(missing_ok=True)
-        raise
-    finally:
-        file.file.close()
+            lecture = LectureService(db).create_lecture(
+                course_id=course_id,
+                title=title or UNTITLED_LECTURE,
+                source_type=LectureSourceType.AUDIO,
+                source_path=stored_key,
+                planned_class_id=linked_class,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            if claim_key is not None:
+                release(claim_key)
+            # Refused or failed before the lecture was saved: nothing refers to the
+            # object, so it would otherwise sit in the bucket forever.
+            if stored_key is not None:
+                get_storage().delete(stored_key)
+            raise
 
     enqueue_lecture(background_tasks, lecture.id, claim_key)
     return _queued(lecture, linked_class)
@@ -272,7 +269,7 @@ def retry_lecture(
     if lecture.status != LectureStatus.FAILED:
         raise HTTPException(status_code=409, detail=RETRY_ONLY_FAILED)
     if lecture.source_type == LectureSourceType.AUDIO:
-        if not lecture.source_path or not Path(lecture.source_path).is_file():
+        if not lecture.source_path or not stored_file_available(lecture.source_path):
             raise HTTPException(status_code=409, detail=RECORDING_GONE)
     elif lecture.transcript is None:
         raise HTTPException(status_code=409, detail=TRANSCRIPT_GONE)

@@ -51,3 +51,8 @@ debug_outputs/*
 # Evaluation run artefacts (reports are regenerated from run.json)
 evaluation_runs/*
 !evaluation_runs/.gitkeep
+
+# Local object store (STORAGE_BACKEND=local). Lecture audio, syllabi and
+# generated documents: a teacher's work and a student's revision material,
+# which is not something that belongs in a repository.
+storage/

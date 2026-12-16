@@ -39,6 +39,8 @@ from app.models.syllabus import SyllabusTopic
 from app.models.teaching_plan import PlannedClassTopic
 from app.models.transcript import Transcript
 from app.services.lecture_service import LectureService
+from app.services.storage import get_storage, lecture_key
+from app.services.stored_files import file_for_processing
 from app.services.lecture_submissions import release
 from app.services.syllabus_alignment_service import run_lecture_alignment
 
@@ -230,8 +232,12 @@ def _notes_from_transcript(db: Session, lecture: Lecture) -> None:
         raise UnusableNotes(TRANSCRIPT_UNUSABLE)
 
     service = LectureService(db)
+    # Same reasoning as the audio path: the generated files are written to this
+    # machine, then kept somewhere that outlives it, and the keys are what is recorded.
+    pdf_key, html_key = _store_generated(
+        lecture, {"pdf": str(pdf_path), "html": str(html_path)})
     service.save_note(lecture=lecture, title=notes.get("title", lecture.title),
-                      content=notes, pdf_path=str(pdf_path), html_path=str(html_path))
+                      content=notes, pdf_path=pdf_key, html_path=html_key)
     _adopt_generated_title(lecture, notes)
     _complete(service, lecture)
 
@@ -260,8 +266,13 @@ def planned_topic_titles(db: Session, lecture: Lecture) -> list[str]:
 
 
 def _notes_from_audio(db: Session, lecture: Lecture) -> None:
-    result = process_lecture(lecture.source_path,
-                             topic_hints=planned_topic_titles(db, lecture))
+    # The recording lives in the object store, and Whisper wants a path. On the local
+    # backend this is the file itself; on an object store it is streamed to a
+    # temporary file that is removed as soon as the pipeline is done with it.
+    suffix = Path(lecture.source_path or "").suffix or ".webm"
+    with file_for_processing(lecture.source_path, suffix=suffix) as audio:
+        result = process_lecture(str(audio),
+                                 topic_hints=planned_topic_titles(db, lecture))
     service = LectureService(db)
     service.save_transcript(
         lecture=lecture,
@@ -275,12 +286,43 @@ def _notes_from_audio(db: Session, lecture: Lecture) -> None:
         lecture.debug_path = result["debug_folder"]
         raise UnusableNotes(AUDIO_UNUSABLE)
 
+    # The pipeline wrote the PDF and the HTML to this machine's disk, which on a
+    # hosted deployment does not outlive the process. Keep them where a student can
+    # still reach them tomorrow, and record the keys rather than the paths.
+    pdf_key, html_key = _store_generated(lecture, result)
     service.save_note(lecture=lecture, title=result["notes"].get("title", lecture.title),
-                      content=result["notes"], pdf_path=result["pdf"],
-                      html_path=result["html"])
+                      content=result["notes"], pdf_path=pdf_key,
+                      html_path=html_key)
     _adopt_generated_title(lecture, result["notes"])
     lecture.debug_path = result["debug_folder"]
     _complete(service, lecture)
+
+
+def _store_generated(lecture: Lecture, result: dict) -> tuple[str | None, str | None]:
+    """Put the generated notes files in the store and return their keys.
+
+    A failure here must not throw away a lecture that transcribed and generated
+    correctly: the notes themselves are in the database. The lecture keeps its notes
+    and loses only the downloadable copies, which an edit regenerates.
+    """
+    institution = getattr(getattr(lecture, "course", None), "institution_id", None)
+    storage = get_storage()
+    keys: list[str | None] = []
+    for field, content_type in (("pdf", "application/pdf"), ("html", "text/html")):
+        source = result.get(field)
+        if not source:
+            keys.append(None)
+            continue
+        try:
+            key = lecture_key(institution, lecture.course_id, lecture.id,
+                              Path(source).name)
+            storage.put(key, Path(source), content_type=content_type)
+            keys.append(key)
+        except Exception:
+            logger.warning("Could not store the generated %s for lecture %s",
+                           field, lecture.id, exc_info=True)
+            keys.append(None)
+    return keys[0], keys[1]
 
 
 def _complete(service: LectureService, lecture: Lecture) -> None:

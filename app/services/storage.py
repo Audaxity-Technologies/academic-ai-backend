@@ -120,6 +120,16 @@ class Storage(ABC):
     @abstractmethod
     def exists(self, key: str) -> bool: ...
 
+    def local_file(self, key: str) -> Path | None:
+        """A durable path on this machine, when the backend has one.
+
+        Only the local backend does. It exists so a download endpoint can serve the
+        file directly instead of redirecting, and so the single-server deployment
+        keeps behaving exactly as it did. `download()` is the one to use for
+        processing; this is for serving.
+        """
+        return None
+
     @abstractmethod
     def delete(self, key: str) -> None:
         """Remove the object. Removing one that is not there is not an error."""
@@ -166,13 +176,21 @@ class LocalStorage(Storage):
     """
 
     def __init__(self, root: Path | str = "storage"):
-        self.root = Path(root).resolve()
+        # Kept unresolved. A relative root is resolved per call, against the working
+        # directory as it is then, so the one cached instance cannot keep pointing at
+        # a directory the process has since left.
+        self._root = Path(root)
+
+    @property
+    def root(self) -> Path:
+        return self._root.resolve()
 
     def _path(self, key: str) -> Path:
-        path = (self.root / key).resolve()
+        root = self.root
+        path = (root / key).resolve()
         # Keys are sanitised when built, but a key may also arrive from the database,
         # written by an older version. Refuse anything that leaves the root.
-        if not path.is_relative_to(self.root):
+        if not path.is_relative_to(root):
             raise StorageError(f"Refusing a key that escapes the storage root: {key!r}")
         return path
 
@@ -193,6 +211,10 @@ class LocalStorage(Storage):
 
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
+
+    def local_file(self, key: str) -> Path | None:
+        path = self._path(key)
+        return path if path.is_file() else None
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)

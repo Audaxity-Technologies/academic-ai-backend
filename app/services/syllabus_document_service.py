@@ -14,6 +14,8 @@ from app.models.syllabus import SyllabusTopic
 from app.models.syllabus_document import SyllabusDocument
 from app.models.syllabus_unit import SyllabusUnit
 from app.rag.embeddings import embed_documents
+from app.services.storage import course_key, get_storage
+from app.services.stored_files import file_for_processing
 from app.schemas.syllabus_document import SyllabusHierarchy
 from app.services.syllabus_continuity_service import link_versions
 
@@ -78,12 +80,24 @@ class SyllabusDocumentService:
         version = self.db.scalar(select(func.max(SyllabusDocument.version)).where(
             SyllabusDocument.course_id == course_id
         ))
+        # The document reaches the store before the row exists, under a key scoped to
+        # its institution and course. `file_path` holds that key; it used to hold a
+        # filesystem path, and rows written then are still read correctly.
+        course = self.db.get(Course, course_id)
+        suffix = path.suffix.lower()
+        key = course_key(getattr(course, "institution_id", None), course_id, "syllabi",
+                         f"{uuid4().hex}{suffix}")
+        get_storage().put(key, path)
         document = SyllabusDocument(
-            course_id=course_id, file_path=str(path.resolve()), original_filename=filename,
-            file_type=path.suffix[1:], version=(version or 0) + 1, is_active=False,
+            course_id=course_id, file_path=key, original_filename=filename,
+            file_type=suffix[1:], version=(version or 0) + 1, is_active=False,
         )
         self.db.add(document)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except Exception:
+            get_storage().delete(key)
+            raise
         return document
 
     def lock_document(self, document):
@@ -99,7 +113,7 @@ class SyllabusDocumentService:
                 and document.updated_at > datetime.now(UTC) - timedelta(minutes=15)):
             raise DocumentConflict("This document is already being parsed.")
         attempt = uuid4()
-        path = document.file_path
+        stored = document.file_path
         document.parsing_attempt = attempt
         document.parsing_status = "extracting"
         document.parsing_error = None
@@ -125,9 +139,13 @@ class SyllabusDocumentService:
             and (document.file_type or "").lower() == "pdf"
         )
         try:
-            hierarchy, report, _ = parse_syllabus(
-                path, on_stage=publish_stage, native_pdf=native_pdf
-            )
+            # Parsing happens in a later request than the upload, so on an object store
+            # the document has to come back to this machine first. On the local backend
+            # this hands over the file where it already is, without copying it.
+            with file_for_processing(stored, suffix=f".{document.file_type or 'pdf'}") as path:
+                hierarchy, report, _ = parse_syllabus(
+                    path, on_stage=publish_stage, native_pdf=native_pdf
+                )
             lock_attempt()
             document.hierarchy = hierarchy.model_dump(mode="json")
             document.parsing_report = report.model_dump(mode="json")
