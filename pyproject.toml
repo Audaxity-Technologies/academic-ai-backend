@@ -35,6 +35,10 @@ dependencies = [
     # same image can run as an API process or as a worker.
     "redis>=5.0",
     "rq>=1.16",
+    # Object storage for lecture audio, syllabi and generated documents
+    # (app/services/storage.py). Needed by both the API, which signs the
+    # links, and the worker, which reads and writes the objects.
+    "upstash-blob>=0.2,<1",
 ]
 
 [project.optional-dependencies]
