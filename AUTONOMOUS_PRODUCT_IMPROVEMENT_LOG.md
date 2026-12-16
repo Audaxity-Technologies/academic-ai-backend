@@ -429,3 +429,7 @@ Brief: take Audaxity to production readiness across every dimension (security, d
 - **Also fixed:** a concern could never be raised twice, though the server allows one a day; the page never said a view was limited to a department; owners were listed as teachers with no course; 12.5% read as both 13% and 12%; the chart's middle gridline was labelled 3 at 2.5; two first-visit requests raced to create a profile and one returned 500.
 - **Verified in the browser** on a throwaway college (dropped afterwards) as registrar, head of department and teacher, in light and dark, at 1366 and 390 px. A student's and a plain teacher's tokens get empty answers from all three endpoints. A concern with a note reached the teacher.
 - **Tests:** backend 860 passed, 9 skipped, 1 deselected before the last one-test addition; `test_shared_state.py` needs `fakeredis[lua]`, which is not installed here. Frontend 27 passed, tsc clean, build OK.
+- **Decided (2026-12-16):** student progress stays groups only; heads and administrators never see named students.
+
+### Cycle 67 — sample student progress for demonstrations *(user asked)*
+- `scripts/seed_student_progress_demo.py`: the five demo college students answer 20 real questions each, marked by the app's own grader, plus `hod@demo-college.example`. Additive and idempotent. Checked on a throwaway database, then run on the demo database: 10 practice sets, 25 mastery rows, 1 user, 1 membership and 1 role added; every other count unchanged.
