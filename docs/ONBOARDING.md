@@ -112,12 +112,19 @@ nothing the second time, so re-running after a failure is safe.
 .\.venv\Scripts\python.exe -m scripts.seed_student_progress_demo
 ```
 
+```powershell
+.\.venv\Scripts\python.exe -m scripts.seed_daa_demo
+```
+
 In order: the three institutions and their people; a confirmed syllabus with an
 approved plan and a class that already has a teaching PDF and a deck; a physics
 course in good order; and a chemistry course that is genuinely behind, so the
-oversight dashboard has something to find. The last one adds sample practice by the five
+oversight dashboard has something to find. The next adds sample practice by the five
 demo college students, and a head of department, so the Students page has results to show.
 It counts practice from the last 14 days, so run it close to a demonstration.
+The last adds Design and Analysis of Algorithms, three weeks into its term: nine recorded
+classes with notes, one of them waiting for the teacher's approval. Its dates are counted
+back from the day it is first run.
 
 **The accounts these create**, all with the password printed by `seed_demo` when
 it finishes (`MinutesDemo!2026` — demo data, not a secret, and it exists only on
@@ -131,6 +138,7 @@ your own machine):
 | Coaching faculty | `faculty@demo-coaching.example` |
 | College registrar | `registrar@demo-college.example` |
 | College head of department | `hod@demo-college.example` |
+| College teacher, course in progress | `kavya@demo-college.example` |
 | College professor | `professor@demo-college.example` |
 
 Start as the **college professor** to see a course, its plan and its notes, and

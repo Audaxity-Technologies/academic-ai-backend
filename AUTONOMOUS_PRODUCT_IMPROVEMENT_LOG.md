@@ -433,3 +433,8 @@ Brief: take Audaxity to production readiness across every dimension (security, d
 
 ### Cycle 67 — sample student progress for demonstrations *(user asked)*
 - `scripts/seed_student_progress_demo.py`: the five demo college students answer 20 real questions each, marked by the app's own grader, plus `hod@demo-college.example`. Additive and idempotent. Checked on a throwaway database, then run on the demo database: 10 practice sets, 25 mastery rows, 1 user, 1 membership and 1 role added; every other count unchanged.
+
+### Cycle 68 — a demo course in the middle of its term *(user asked)*
+- `scripts/seed_daa_demo.py` and `scripts/demo_daa_content.py`: Design and Analysis of Algorithms under a second teacher (`kavya@demo-college.example`), 18 topics, 30 planned classes, 10 held, 9 recorded with hand-written notes and diagrams, one note awaiting approval, practice by the five demo students. One transaction; does nothing if the course exists.
+- Checked in the browser on a throwaway database as teacher, student and head of department, including that the draft note is hidden from students until approved. Then run on the demo database: additions only.
+- Not checked: the AI tutor answering from these notes, which needs a paid model call.
