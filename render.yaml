@@ -42,11 +42,15 @@ services:
       - key: PYTHON_VERSION
         value: "3.12"
 
-      # Supabase, through the transaction pooler on port 6543. Two things that are
-      # easy to get wrong and cost an afternoon each: the direct host resolves to
-      # IPv6 only on the free tier, so the pooler is not optional; and transaction
-      # mode forbids prepared statements, so the URL needs ?prepare_threshold=0 or
-      # every query after the first fails. Both are in DEPLOYMENT_GUIDE.md.
+      # Supabase, through the transaction pooler on port 6543, not the direct host:
+      # on the free tier db.<ref>.supabase.co resolves to IPv6 only, which Render
+      # cannot reach, so the pooler is not optional. The username is the pooler form,
+      # postgres.<project-ref>, and the scheme stays plain postgresql:// — SQLAlchemy
+      # drives that through psycopg2, which issues no prepared statements, so
+      # transaction mode needs no extra parameter. (It would: psycopg3 requires
+      # ?prepare_threshold=0 against this pooler, so do not "modernise" the scheme to
+      # postgresql+psycopg:// without adding it.) Copy the host from Supabase's own
+      # Connect dialog rather than typing it — the regional prefix changes.
       - key: DATABASE_URL
         sync: false
 
