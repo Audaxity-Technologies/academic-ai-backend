@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.rag.embeddings import EmbeddingsUnavailable
 from app.ai.syllabus.parser import FORMATS, MAX_BYTES, SyllabusParser
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
@@ -151,6 +152,12 @@ def confirm(document_id: UUID, db: Session = Depends(get_db), user: User = Depen
     document = get_document(db, user, document_id, write=True)
     try:
         SyllabusDocumentService(db).confirm(document)
+    except EmbeddingsUnavailable as exc:
+        # This API process has no embedding model, by deployment choice. Confirming
+        # needs one, so say which capability is missing and leave the draft intact to
+        # be confirmed again once the worker is back.
+        db.rollback()
+        raise HTTPException(503, f"{exc} Confirm this syllabus again when it is.") from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:

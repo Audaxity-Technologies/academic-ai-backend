@@ -8,6 +8,7 @@ from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
 from app.core.constants import UserRole
 from app.models.user import User
+from app.rag.embeddings import EmbeddingsUnavailable
 from app.rag.indexer import index_course
 from app.rag.service import answer_question
 from app.schemas.search import IndexResponse, RAGResponse
@@ -45,6 +46,12 @@ def index_course_content(
             db=db,
             course_id=course_id,
         )
+    except EmbeddingsUnavailable as exc:
+        # Preparing search means embedding every approved passage, which this process
+        # cannot do when the models are not installed here. Not a failure to retry
+        # blindly: it needs the AI worker.
+        db.rollback()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception:
         db.rollback()
 

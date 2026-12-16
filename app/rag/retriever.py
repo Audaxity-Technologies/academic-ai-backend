@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -9,10 +10,15 @@ from sqlalchemy.orm import Session
 from app.models.rag_chunk import RAGChunk
 from app.models.note import Note
 from app.core.constants import NoteStatus
-from app.rag.embeddings import embed_query
+from app.rag.embeddings import (
+    UNAVAILABLE_MESSAGE, EmbeddingsUnavailable, embed_query,
+)
 
 if TYPE_CHECKING:
     from rank_bm25 import BM25Okapi
+
+
+logger = logging.getLogger(__name__)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -133,13 +139,27 @@ def hybrid_search(
 ) -> list[RAGChunk]:
 
     # Use vector search first (faster, no cache needed)
-    vector_rows = vector_search(
-        db=db,
-        query=query,
-        course_id=course_id,
-        limit=candidate_limit,
-        lecture_id=lecture_id,
-    )
+    try:
+        vector_rows = vector_search(
+            db=db,
+            query=query,
+            course_id=course_id,
+            limit=candidate_limit,
+            lecture_id=lecture_id,
+        )
+    except EmbeddingsUnavailable:
+        # An API process without the models installed. Keyword search still answers,
+        # and answering less well is better than not answering: a student asking a
+        # question gets the passages whose words match instead of an error page.
+        logger.info("Answering %r with keyword search only: %s", query[:60],
+                    UNAVAILABLE_MESSAGE)
+        return bm25_search(
+            db=db,
+            query=query,
+            course_id=course_id,
+            limit=final_limit,
+            lecture_id=lecture_id,
+        )
 
     if not vector_rows:
         # Fallback to BM25 if vector search returns nothing

@@ -147,6 +147,44 @@ whether someone typed 9 instead of 90.
 - Logs: `docker compose -f docker-compose.prod.yml logs -f api`. AI provider failures appear as `[LLMClient]` lines.
 - Disk: recordings can be up to 250 MB each, so watch the `uploads` volume.
 
+## Running the API without the models
+
+The default install puts everything on one machine, which is right for the single
+server this guide describes. A split deployment — a small hosted API with the heavy
+work on another machine — installs two different sets instead.
+
+```
+pip install -e "."            an API process: no models
+pip install -e ".[ai]"        the AI worker: faster-whisper, BGE, Docling
+pip install -e ".[ai,gpu]"    the same, on a host with an NVIDIA GPU
+pip install -e ".[ai,voice]"  …and the local lecture voice
+```
+
+Why bother: measured on this project, the full set installs **3,695 MB** and the API
+set **269 MB**. The difference is PyTorch, CTranslate2, Docling's layout model and the
+CUDA runtime, none of which an API process ever loads. A 512 MB host cannot hold the
+first number.
+
+This works because every heavy import in the codebase is made inside the function that
+needs it, so an API process starts and serves all 180 routes with none of them
+installed. What changes is what happens when a request genuinely needs an embedding:
+
+| Flow | Without the models |
+|---|---|
+| Course search, AI tutor | **Keeps working**, on keyword search alone. Answers are less good; nobody sees an error. |
+| Confirming a syllabus | **503**, naming the AI worker. The draft is untouched and can be confirmed once the worker is back. |
+| Preparing course search (indexing) | **503**, same reason. |
+| Uploading a question paper | Succeeds. The questions are extracted and saved; the syllabus matching is skipped with a warning on the paper. |
+| Transcribing a lecture | Done by the worker, which has the models. Unaffected. |
+
+The embedding model is never substituted. Stored vectors are 384-dimensional BGE, and
+a vector from a different model would be quietly meaningless against them, so the only
+answers on offer are the real model or an honest refusal.
+
+`AUDAXITY_SKIP_MODEL_WARMUP=1` belongs on any API process that does not install the
+models: without it the start-up warm-up thread tries to load one that is not there,
+logs the failure and gives up, which is harmless but misleading in the logs.
+
 ## Known limits (before scaling past one server)
 
 - **Files on local volumes.** Running several servers needs object storage (S3-compatible) instead. This is the remaining blocker to a second *machine*: the API and the worker both read and write `uploads` and `outputs`, so today they must share a disk.
