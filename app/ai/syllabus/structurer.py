@@ -3,6 +3,7 @@ import re
 import unicodedata
 
 from app.ai.llm.llm_client import llm_client
+from app.ai.syllabus.compact_lists import expand_compact_lists
 from app.schemas.syllabus_document import ParsingReport, SyllabusHierarchy
 
 MAX_SOURCE_CHARS = 100_000
@@ -135,7 +136,16 @@ def parse_syllabus(path, on_stage=None, *, native_pdf=False):
     hierarchy = SyllabusStructurer().structure_syllabus(extracted["raw_text"])
     if on_stage:
         on_stage("validating")
+    # Before counting and grounding, so the counts describe what the teacher will
+    # see and the titles this produces are checked against the source like any
+    # other. See compact_lists.py for why the model's output is not enough.
+    expanded, created = expand_compact_lists(hierarchy)
     warnings, topics, subtopics = inspect_hierarchy(hierarchy, len(extracted["pages"]))
+    if expanded:
+        warnings.append(
+            f"{expanded} module {'description was' if expanded == 1 else 'descriptions were'} "
+            f"split into {created} topics from the syllabus's own wording. Check that "
+            "each topic reads as something you teach.")
     warnings = extracted["warnings"] + warnings + ground_page_references(hierarchy, extracted)
     if hierarchy.review_reason:
         warnings.append(hierarchy.review_reason)
