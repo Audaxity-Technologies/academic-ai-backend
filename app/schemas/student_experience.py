@@ -356,8 +356,21 @@ class WeakTopic(BaseModel):
     action: WeakTopicAction
 
 
+class DashboardAnnouncement(BaseModel):
+    id: UUID
+    kind: str
+    text: str
+    source: str
+    happens_on: date | None
+    days_remaining: int | None
+    course_id: UUID
+    course_name: str
+    link: str
+
+
 class UpcomingItem(BaseModel):
-    goal_id: UUID
+    # Null for a test or deadline the teacher announced: it is not the student's goal.
+    goal_id: UUID | None
     title: str
     kind: str
     deadline: date
@@ -399,6 +412,7 @@ class StudentDashboard(BaseModel):
     today: TodayPlan
     progress: ProgressSummary
     weak_topics: list[WeakTopic]
+    announcements: list[DashboardAnnouncement] = Field(default_factory=list)
     upcoming: list[UpcomingItem]
     recommendations: list[DashboardRecommendation]
     notifications: NotificationSummary

@@ -284,6 +284,10 @@ def _notes_from_audio(db: Session, lecture: Lecture) -> None:
     )
     if not _usable(result["notes"]):
         lecture.debug_path = result["debug_folder"]
+        # Kept before failing: `process` rolls back, and transcribing an hour of
+        # audio is the expensive part. The teacher can read what was heard, and
+        # decide whether to try again or record again.
+        db.commit()
         raise UnusableNotes(AUDIO_UNUSABLE)
 
     # The pipeline wrote the PDF and the HTML to this machine's disk, which on a

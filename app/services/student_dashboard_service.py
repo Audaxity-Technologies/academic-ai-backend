@@ -21,10 +21,14 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
+from app.core import features
 from app.core.constants import NoteStatus
 from app.models.academic_context import AcademicContext
+from app.models.announcement import (
+    KIND_DEADLINE, KIND_TEST, STATUS_PUBLISHED, Announcement,
+)
 from app.models.course import Course
 from app.models.flashcard import Flashcard
 from app.models.lecture import Lecture
@@ -50,6 +54,16 @@ logger = logging.getLogger(__name__)
 RECENT_LIMIT = 5
 WEAK_LIMIT = 6
 UPCOMING_HORIZON_DAYS = 30
+# How long something said without a date stays on the home page. After a fortnight
+# "bring your lab manual on Monday" is about a Monday that has gone.
+ANNOUNCEMENT_DAYS = 14
+ANNOUNCEMENT_LIMIT = 5
+# The institution switch each suggestion depends on. Suggesting a feature that has
+# been turned off sends the student to a page that refuses them.
+RECOMMENDATION_FEATURE = {
+    "review": "mastery", "practise": "practice_exams",
+    "flashcards": "flashcards", "replan": "study_planner",
+}
 WEAK_CATEGORIES = (LEARNING, INSUFFICIENT_EVIDENCE)
 
 
@@ -61,6 +75,9 @@ def dashboard(db, user, *, today: date | None = None) -> dict:
     profile = get_profile(db, user)
     courses = enrolled_courses(db, user)
     course_ids = [course.id for course in courses]
+    enabled = features.features_for_user(db, user)
+    told = (announcements(db, course_ids, today)
+            if enabled.get("announcements", True) else [])
 
     return {
         "generated_at": now,
@@ -79,8 +96,10 @@ def dashboard(db, user, *, today: date | None = None) -> dict:
         "today": today_plan(db, user, course_ids, today),
         "progress": progress_summary(db, user, course_ids, thresholds, now),
         "weak_topics": weak_topics(db, user, course_ids, thresholds, now),
-        "upcoming": upcoming(db, user, course_ids, today),
-        "recommendations": recommendations(db, user, course_ids, thresholds, now, today),
+        "announcements": told,
+        "upcoming": with_announced(upcoming(db, user, course_ids, today), told, today),
+        "recommendations": recommendations(
+            db, user, course_ids, thresholds, now, today, enabled),
         "notifications": notification_summary(db, user),
     }
 
@@ -323,7 +342,55 @@ def upcoming(db, user, course_ids, today: date) -> list[dict]:
     ]
 
 
-def recommendations(db, user, course_ids, thresholds, now, today) -> list[dict]:
+def announcements(db, course_ids, today: date) -> list[dict]:
+    """What the student's teachers have told their classes and is still current.
+
+    The course page showed these and the home page did not, so a student could open
+    the app the night before a test and be told to "add an exam date". Only published
+    ones: nothing a teacher has not approved reaches a student. Something with a date
+    stays until that day has passed; something without one stays for a fortnight.
+    """
+    if not course_ids:
+        return []
+    since = datetime.combine(today - timedelta(days=ANNOUNCEMENT_DAYS),
+                             datetime.min.time(), tzinfo=UTC)
+    rows = db.execute(
+        select(Announcement, Course)
+        .join(Course, Course.id == Announcement.course_id)
+        .where(Announcement.course_id.in_(course_ids),
+               Announcement.status == STATUS_PUBLISHED,
+               or_(Announcement.happens_on >= today,
+                   and_(Announcement.happens_on.is_(None),
+                        Announcement.approved_at >= since)))
+        .order_by(Announcement.happens_on.asc().nulls_last(),
+                  Announcement.approved_at.desc())
+        .limit(ANNOUNCEMENT_LIMIT)
+    ).all()
+    return [
+        {"id": row.id, "kind": row.kind, "text": row.text, "source": row.source,
+         "happens_on": row.happens_on,
+         "days_remaining": (row.happens_on - today).days if row.happens_on else None,
+         "course_id": course.id, "course_name": course.name,
+         "link": links.course(course.id)}
+        for row, course in rows
+    ]
+
+
+def with_announced(goals: list[dict], told: list[dict], today: date) -> list[dict]:
+    """The student's own deadlines, with the tests and deadlines a teacher dated."""
+    announced = [
+        {"goal_id": None, "title": item["text"], "kind": item["kind"],
+         "deadline": item["happens_on"], "days_remaining": item["days_remaining"],
+         "course_id": item["course_id"], "course_name": item["course_name"],
+         "link": links.course_tab(item["course_id"], "revision")}
+        for item in told
+        if item["happens_on"] and item["kind"] in (KIND_TEST, KIND_DEADLINE)
+    ]
+    return sorted([*goals, *announced], key=lambda item: item["deadline"])
+
+
+def recommendations(db, user, course_ids, thresholds, now, today,
+                    enabled: dict[str, bool] | None = None) -> list[dict]:
     """What to do next, each line traceable to a fact already recorded.
 
     Built from the same readings the rest of the dashboard shows, in a fixed order of
@@ -363,15 +430,19 @@ def recommendations(db, user, course_ids, thresholds, now, today) -> list[dict]:
             "link": weak["action"]["link"], "priority": 70.0,
         })
 
-    cards = db.scalar(select(func.count()).select_from(Flashcard).where(
+    due = db.execute(select(Flashcard.course_id, func.count()).where(
         Flashcard.user_id == user.id, Flashcard.course_id.in_(course_ids),
-        Flashcard.due_at <= now)) or 0
+        Flashcard.due_at <= now).group_by(Flashcard.course_id)).all()
+    cards = sum(count for _, count in due)
     if cards:
         items.append({
             "kind": "flashcards",
             "title": f"{cards} flashcard{'' if cards == 1 else 's'} due",
             "reason": "The scheduler says these are at the point where review helps most.",
-            "link": links.progress(), "priority": 60.0,
+            # Cards live inside a course, so this opens the one with most waiting. It
+            # used to open the understanding page, which has no cards on it.
+            "link": links.flashcards(max(due, key=lambda row: row[1])[0]),
+            "priority": 60.0,
         })
 
     pending = db.scalar(select(func.count()).select_from(StudySession)
@@ -387,6 +458,10 @@ def recommendations(db, user, course_ids, thresholds, now, today) -> list[dict]:
             "reason": "Your plan can be recalculated around the time you have left.",
             "link": links.courses(), "priority": 50.0,
         })
+
+    if enabled is not None:
+        items = [item for item in items
+                 if enabled.get(RECOMMENDATION_FEATURE.get(item["kind"], ""), True)]
 
     if not items:
         unassessed = db.scalar(select(func.count()).select_from(TopicMastery).where(

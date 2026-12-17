@@ -65,8 +65,9 @@ FEATURES: tuple[Feature, ...] = (
         "students"),
     Feature(
         "previous_papers", "Previous-year papers",
-        "Teachers upload past question papers; questions are matched to syllabus topics.",
-        "teachers and students", legacy_keys=("enable_pyq",)),
+        "Students upload past question papers to a private library and practise from "
+        "the original questions.",
+        "students", legacy_keys=("enable_pyq",)),
     Feature(
         "flashcards", "Flashcards",
         "Revision cards made from lecture notes.",

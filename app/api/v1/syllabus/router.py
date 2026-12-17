@@ -126,6 +126,18 @@ def parse(document_id: UUID, db: Session = Depends(get_db), user: User = Depends
     return preview_data(document)
 
 
+@router.post("/{document_id}/split-again", response_model=SyllabusDocumentResponse,
+             status_code=201)
+def split_again(document_id: UUID, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """A new draft with run-on modules split into topics. The original is kept."""
+    document = get_document(db, user, document_id, write=True)
+    try:
+        return SyllabusDocumentService(db).split_again(document)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.get("/{document_id}", response_model=SyllabusDocumentResponse)
 def details(document_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return get_document(db, user, document_id)

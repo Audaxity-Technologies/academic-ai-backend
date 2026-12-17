@@ -31,6 +31,7 @@ from app.database.dependencies.institution import (
 from app.models.course import Course
 from app.models.delivery_nudge import NUDGE_REASONS, DeliveryNudge
 from app.models.user import User
+from app.services.course_oversight_service import course_teaching, published_notes
 from app.services.delivery_health_service import build_dashboard
 from app.services.student_oversight_service import student_oversight
 from app.services.teaching_staff_service import teaching_staff
@@ -134,6 +135,24 @@ def student_progress_view(institution_id: UUID,
     No student is named, and a group below the institution's minimum is withheld.
     """
     return student_oversight(db, context)
+
+
+@router.get("/{institution_id}/delivery/courses/{course_id}")
+def course_teaching_view(institution_id: UUID, course_id: UUID,
+                         context: TenantContext = Depends(
+                             require_institution_permission("institution.read")),
+                         db: Session = Depends(get_db)):
+    """What has been taught in one course this viewer oversees."""
+    return course_teaching(db, context, course_id)
+
+
+@router.get("/{institution_id}/delivery/courses/{course_id}/lectures/{lecture_id}/notes")
+def course_notes_view(institution_id: UUID, course_id: UUID, lecture_id: UUID,
+                      context: TenantContext = Depends(
+                          require_institution_permission("institution.read")),
+                      db: Session = Depends(get_db)):
+    """A lecture's published notes. A draft is never returned."""
+    return published_notes(db, context, course_id, lecture_id)
 
 
 @router.post("/{institution_id}/delivery/concerns",
