@@ -214,3 +214,22 @@ def test_the_transcript_survives_unusable_notes_and_a_second_try(db, course, mon
         assert lecture.status == LectureStatus.FAILED
         assert lecture.processing_error == processing.AUDIO_UNUSABLE
         assert [row.content for row in db.query(Transcript)] == [heard]
+
+
+def test_restarting_the_api_does_not_fail_a_lecture_a_worker_is_making(monkeypatch):
+    from unittest.mock import Mock
+
+    from app.services import lecture_processing as processing
+
+    def lecture(updated_at):
+        return SimpleNamespace(id=uuid4(), status=LectureStatus.PROCESSING,
+                               processing_error=None, updated_at=updated_at)
+
+    before = processing.STARTED_AT - timedelta(minutes=1)
+    monkeypatch.setattr(processing.settings, "REDIS_URL", "redis://queue")
+    assert processing.reclaim_if_orphaned(Mock(), lecture(before)) is False
+    # A worker that died is still noticed, by how long nothing has happened.
+    stuck = datetime.now(UTC) - processing.GIVE_UP_AFTER - timedelta(minutes=1)
+    assert processing.reclaim_if_orphaned(Mock(), lecture(stuck)) is True
+    monkeypatch.setattr(processing.settings, "REDIS_URL", "")
+    assert processing.reclaim_if_orphaned(Mock(), lecture(before)) is True

@@ -50,7 +50,6 @@ Nothing on this list needs a new feature. It needs the existing ones connected.
 |---|---------|------|
 | I1 | It can see that teaching happens, never what was taught. No lecture titles, dates or notes anywhere. | Missing |
 | I2 | The alarms are honest but only appear if someone opens the page. Nothing is sent. | Missing |
-| I3 | "How students are doing" is empty until students answer enough questions, and gives no hint about what would fill it. | Weak |
 | I4 | The Features page said teachers upload past papers. Students upload their own, privately. | Wrong copy |
 
 ## Features that do not earn their place yet
@@ -65,7 +64,7 @@ These are recommendations. Removing features is the founder's decision, so none 
 
 ## What was fixed
 
-Checked by 954 backend tests (15 of them new, in `tests/test_role_handoffs.py`), 27
+Checked by 955 backend tests (16 of them new, in `tests/test_role_handoffs.py`), 27
 frontend tests, and by opening the changed screens as each role, unless noted.
 
 | # | Now |
@@ -84,6 +83,7 @@ frontend tests, and by opening the changed screens as each role, unless noted.
 | I4 | Corrected. |
 | Flashcards | Filters are folded away and empty stages are hidden. |
 | Lost transcripts | When a recording gave no usable notes, its transcript was thrown away. It is now kept, and a failed lecture on the teacher's home offers "Record again" beside "Try again". The button was not seen on screen. |
+| Restarts | With a separate worker, restarting the API no longer marks a lecture as failed while the worker is still making its notes. Tested in code, not with a live worker. |
 
 ## Still open, in the order I would do them
 
@@ -92,9 +92,5 @@ frontend tests, and by opening the changed screens as each role, unless noted.
 2. **One home per course for teachers (T6).** Move enrolment into `/teach` and retire the
    second version.
 3. **Merge Understanding and Progress (S7)**, with one set of words.
-4. **Say what would fill the Students page (I3).**
-5. **Notes jobs across restarts.** When notes are made by a separate worker, restarting the
-   API can mark a lecture as failed while it is still being worked on. Fix before
-   deploying with a worker.
-6. **Decide on "Reading and links".** Tie it to the course's own topics, or remove it.
-7. **Old recordings with machine names (T4).** New recordings no longer get them.
+4. **Decide on "Reading and links".** Tie it to the course's own topics, or remove it.
+5. **Old recordings with machine names (T4).** New recordings no longer get them.

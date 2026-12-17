@@ -29,6 +29,7 @@ from app.ai.llm.llm_client import ai_failure_detail
 from app.ai.llm.notes import generate_notes_from_transcript
 from app.ai.pipeline.chunking import chunk_transcript
 from app.ai.pipeline.lecture_pipeline import process_lecture
+from app.core.config import settings
 from app.core.constants import (
     UNTITLED_LECTURE,
     LectureSourceType,
@@ -198,7 +199,11 @@ def reclaim_if_orphaned(db: Session, lecture: Lecture) -> bool:
         return False
     if last.tzinfo is None:
         last = last.replace(tzinfo=UTC)
-    orphaned = (not running and last < STARTED_AT) or (
+    # With a queue the work happens in another process, so this one having restarted
+    # says nothing about it. Failing the lecture here told the teacher to submit it
+    # again while the worker was still making its notes.
+    ours = not settings.REDIS_URL.strip()
+    orphaned = (ours and not running and last < STARTED_AT) or (
         last < datetime.now(UTC) - GIVE_UP_AFTER
     )
     if not orphaned:
