@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.features import require_feature
 from app.core.constants import UserRole
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
@@ -401,7 +402,7 @@ def delivery(planned_class_id: UUID, db: Session = Depends(get_db),
 # ---- material ----------------------------------------------------------------
 
 
-@router.get("/classes/{planned_class_id}/materials")
+@router.get("/classes/{planned_class_id}/materials", dependencies=[Depends(require_feature("class_materials"))])
 def list_materials(planned_class_id: UUID, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     planned = owned_class(db, user, planned_class_id)
@@ -410,7 +411,7 @@ def list_materials(planned_class_id: UUID, db: Session = Depends(get_db),
     return {"materials": service.summaries(planned.id)}
 
 
-@router.get("/classes/{planned_class_id}/materials/{kind}",
+@router.get("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(require_feature("class_materials"))],
             response_model=MaterialResponse)
 def get_material(planned_class_id: UUID, kind: str, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
@@ -432,7 +433,7 @@ def get_material(planned_class_id: UUID, kind: str, db: Session = Depends(get_db
     }
 
 
-@router.post("/classes/{planned_class_id}/materials/{kind}",
+@router.post("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(require_feature("class_materials"))],
              status_code=status.HTTP_202_ACCEPTED)
 def generate(planned_class_id: UUID, kind: str, tasks: BackgroundTasks,
              db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -451,7 +452,7 @@ def generate(planned_class_id: UUID, kind: str, tasks: BackgroundTasks,
     return {"material_id": material.id, "kind": kind, "status": material.status}
 
 
-@router.get("/materials/{material_id}/download")
+@router.get("/materials/{material_id}/download", dependencies=[Depends(require_feature("class_materials"))])
 def download_material(material_id: UUID, db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
     """Download a generated file. Only the .pptx has one today."""

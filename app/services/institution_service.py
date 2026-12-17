@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import features
 from app.models.institution import (
     COACHING,
     COLLEGE,
@@ -120,10 +121,7 @@ class InstitutionService:
                 timezone=settings_in.timezone or "UTC",
                 language=settings_in.language or "en",
                 branding=settings_in.branding or {},
-                features=settings_in.features or {
-                    "allow_ai_tutor": True,
-                    "enable_pyq": True,
-                },
+                features=self._initial_features(settings_in.features),
                 min_aggregation_size=settings_in.min_aggregation_size or 5,
             )
             self.repo.create_settings(settings)
@@ -196,6 +194,17 @@ class InstitutionService:
             )
         return settings
 
+    @staticmethod
+    def _initial_features(requested: dict | None) -> dict[str, bool]:
+        """Every switch stored explicitly for a new institution, on unless asked."""
+        try:
+            return {**features.normalise(None), **features.validated(requested or {})}
+        except features.UnknownFeature as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Unknown feature: {exc}",
+            ) from exc
+
     def update_settings(
         self,
         institution_id: UUID,
@@ -216,7 +225,17 @@ class InstitutionService:
             settings.branding = data.branding
 
         if data.features is not None:
-            settings.features = data.features
+            # Merged into what is stored, not swapped for it: a page that sends
+            # only the switch it changed must not reset the others. Stored in full
+            # and under current names, so what the database says is what applies.
+            try:
+                changes = features.validated(data.features)
+            except features.UnknownFeature as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Unknown feature: {exc}",
+                ) from exc
+            settings.features = {**features.normalise(settings.features), **changes}
 
         if data.min_aggregation_size is not None:
             if data.min_aggregation_size < 1:
