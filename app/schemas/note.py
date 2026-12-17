@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.core.constants import NoteStatus
 
@@ -21,6 +21,32 @@ class Diagram(BaseModel):
     mermaid_code: str | None = None
 
 
+class NotePicture(BaseModel):
+    """A picture a teacher chose for a section, with the credit its licence requires."""
+
+    file: str
+    title: str
+    url: str
+    source: str
+    author: str = "Unknown author"
+    licence: str
+    licence_url: str | None = None
+    article: str | None = None
+    width: int = 0
+    height: int = 0
+
+    @field_validator("url", "source")
+    @classmethod
+    def only_wikimedia(cls, value: str) -> str:
+        # Notes can be edited as JSON by their teacher, and students' browsers load
+        # these addresses, so nothing but the one library they come from is accepted.
+        if not value.startswith((
+                "https://upload.wikimedia.org/", "https://thumb.wikimedia.org/",
+                "https://commons.wikimedia.org/")):
+            raise ValueError("Pictures must come from Wikimedia Commons")
+        return value
+
+
 class NoteSection(BaseModel):
     heading: str
     explanation: str
@@ -35,6 +61,7 @@ class NoteSection(BaseModel):
     diagram: Diagram | None = None
     instructor_emphasis: list[str] = []
     common_misconceptions: list[str] = []
+    pictures: list[NotePicture] = []
 
 
 class QuestionAnswer(BaseModel):

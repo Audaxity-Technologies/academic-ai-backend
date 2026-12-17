@@ -437,6 +437,10 @@ The Student Intelligence Suite project aims to transform Minutes from a teacher-
 
 ## API Keys Required
 
+> The "Reading and links" screen and its OpenAlex/Crossref lookups were removed.
+> `OPENALEX_API_KEY` and `CROSSREF_MAILTO` are no longer read. Pictures in notes come
+> from Wikimedia Commons, which needs no key.
+
 ### Optional (Recommended)
 - `OPENALEX_API_KEY` - Free account, increases daily budget 10x
 - `NCBI_API_KEY` - Free account, increases rate limit from 3 to 10 RPS

@@ -26,7 +26,7 @@ from app.api.v1.flashcards import router as flashcards_router
 
 from app.api.v1.study_planner import router as study_planner_router
 
-from app.api.v1.resources import router as resources_router
+from app.api.v1.note_pictures import router as note_pictures_router
 
 from app.api.v1.student_progress import router as student_progress_router
 
@@ -95,7 +95,7 @@ api_router.include_router(flashcards_router, **gated("flashcards"))
 
 api_router.include_router(study_planner_router, **gated("study_planner"))
 
-api_router.include_router(resources_router)
+api_router.include_router(note_pictures_router)
 
 api_router.include_router(student_progress_router)
 

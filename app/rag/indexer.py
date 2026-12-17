@@ -11,6 +11,7 @@ from app.models.transcript import Transcript
 from app.core.constants import NoteStatus
 
 from app.rag.chunker import (
+    INDEX_VERSION,
     build_note_chunks,
     build_transcript_chunks,
 )
@@ -103,7 +104,7 @@ def index_course(
         all_chunks,
         embeddings,
     ):
-        chunk["chunk_metadata"] = chunk.pop("metadata")
+        chunk["chunk_metadata"] = {**chunk.pop("metadata"), "index_version": INDEX_VERSION}
         db.add(
             RAGChunk(
                 **chunk,
@@ -151,6 +152,11 @@ def ensure_course_index(db: Session, course_id) -> None:
             and updated_at > indexed[lecture_id])
         for lecture_id, updated_at in approved
     )
+    if not stale:
+        # Passages built by an older version of the chunker are stale too.
+        first = db.scalar(select(RAGChunk.chunk_metadata)
+                          .where(RAGChunk.course_id == course_id).limit(1))
+        stale = not isinstance(first, dict) or first.get("index_version") != INDEX_VERSION
     if not stale:
         return
     with _index_locks_guard:

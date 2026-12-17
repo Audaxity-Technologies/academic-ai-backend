@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -22,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 def _tokenize(text: str) -> list[str]:
-    return text.lower().split()
+    # Words, not whitespace runs: "(KMP)" and "KMP," must match a question about KMP.
+    return re.findall(r"[a-z0-9]+", text.lower())
 
 
 @lru_cache(maxsize=128)

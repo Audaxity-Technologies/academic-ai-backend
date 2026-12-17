@@ -283,8 +283,13 @@ def delivery_timeline(courses: list[dict], today: date, weeks: int = 12) -> list
     index = {monday: position for position, monday in enumerate(buckets)}
     delivered = [0] * weeks
     published = [0] * weeks
+    waiting = [0] * weeks
 
     for course in courses:
+        for when in course.get("waiting_dates") or []:
+            position = index.get(when - timedelta(days=when.weekday()))
+            if position is not None:
+                waiting[position] += 1
         for when in course.get("lecture_dates") or []:
             monday = when - timedelta(days=when.weekday())
             position = index.get(monday)
@@ -299,6 +304,8 @@ def delivery_timeline(courses: list[dict], today: date, weeks: int = 12) -> list
     return [
         {"week_start": monday.isoformat(), "delivered": delivered[position],
          "published": published[position],
+         # Of the classes taught that week, how many students still cannot read.
+         "waiting": min(waiting[position], delivered[position]),
          "partial": monday == this_monday}
         for position, monday in enumerate(buckets)
     ]

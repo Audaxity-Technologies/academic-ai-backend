@@ -13,6 +13,7 @@ lecture by lecture, and nothing more.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.constants import NoteStatus, UserRole
@@ -21,6 +22,7 @@ from app.database.dependencies.database import get_db
 from app.models.user import User
 from app.services.course_service import CourseService
 from app.services.note_service import NoteService
+from app.services.exam_prep_service import exam_pack
 from app.services.revision_service import build_revision
 
 router = APIRouter(prefix="/courses", tags=["Revision"])
@@ -65,3 +67,22 @@ def course_revision(course_id: UUID,
            if withheld else "")
     )
     return document
+
+
+class ExamPrepRequest(BaseModel):
+    # The student's own words: "5 hours, easy examples, skip module 2".
+    request: str = Field("", max_length=600)
+
+
+@router.post("/{course_id}/exam-prep")
+def exam_prep(course_id: UUID, body: ExamPrepRequest,
+              db: Session = Depends(get_db),
+              user: User = Depends(get_current_user)):
+    """The course's published notes, cut to the time and wishes the student wrote.
+
+    POST only so the student's words stay out of URLs and access logs. Nothing is
+    stored and no model is called.
+    """
+    course = CourseService(db).get_course_for_user(course_id, user)
+    return {"course": {"id": str(course.id), "code": course.code, "name": course.name},
+            **exam_pack(db, course_id, user, body.request)}

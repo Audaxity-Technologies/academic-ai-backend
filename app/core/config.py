@@ -134,9 +134,6 @@ class Settings(BaseSettings):
     # Retention below this asks for a review.
     MASTERY_REVIEW_RETENTION: float = Field(default=0.7, ge=0.0, le=1.0)
 
-    OPENALEX_API_KEY: SecretStr | None = None
-    CROSSREF_MAILTO: str | None = None
-
     # Authentication
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "change_me")
     JWT_ALGORITHM: str = "HS256"

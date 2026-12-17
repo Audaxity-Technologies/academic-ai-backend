@@ -14,7 +14,7 @@ embedding_module.CrossEncoder = object
 sys.modules.setdefault("sentence_transformers", embedding_module)
 
 from app.rag import service as rag_service
-from app.rag.chunker import build_note_chunks, build_transcript_chunks
+from app.rag.chunker import INDEX_VERSION, build_note_chunks, build_transcript_chunks
 from app.services import course_service
 from app.services.course_service import CourseService
 
@@ -193,11 +193,13 @@ def test_an_institution_course_enrols_its_own_members():
     assert course.students == [student]
 
 
-def _index_db(approved, indexed):
+def _index_db(approved, indexed, version=INDEX_VERSION):
     """A database stub answering the two queries ensure_course_index makes."""
     db = Mock()
     db.execute.side_effect = [Mock(all=Mock(return_value=approved)),
                               Mock(all=Mock(return_value=indexed))]
+    # The stored passages were built by the current chunker unless a test says otherwise.
+    db.scalar.return_value = {"index_version": version}
     return db
 
 
@@ -224,6 +226,11 @@ def test_a_newly_approved_lecture_triggers_indexing(monkeypatch):
     # Notes edited after indexing are stale too.
     indexer.ensure_course_index(_index_db([(old, now + timedelta(hours=1))], [(old, now)]), course)
     assert calls == [course, course]
+
+    # So are passages an older chunker built, which hid most of each transcript.
+    indexer.ensure_course_index(
+        _index_db([(old, now)], [(old, now + timedelta(minutes=1))], version=None), course)
+    assert calls == [course, course, course]
 
 
 def test_an_indexing_failure_does_not_break_answering(monkeypatch):
