@@ -415,6 +415,7 @@ def generate_script(db, note, style: str,
         raw = llm_client.generate_content(
             prompt=build_prompt(content, style, language),
             max_retries=1, request_timeout=60, groq_completion_limit=6000,
+            local_fallback=False,
         )
         script = GeneratedLectureScript.model_validate(raw)
         validate_script(script, content, language)

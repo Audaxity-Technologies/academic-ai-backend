@@ -250,7 +250,7 @@ class _Caller:
             raw = llm_client.generate_content(
                 prompt=prompt, response_mime_type="application/json", max_retries=2,
                 request_timeout=timeout, groq_completion_limit=limit,
-                provider=self.provider,
+                provider=self.provider, local_fallback=False,
             )
         self.calls.extend(calls)
         ok = next((c for c in reversed(calls) if c.get("ok")), None)

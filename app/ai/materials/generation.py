@@ -155,6 +155,7 @@ def generate_material(kind: str, course, planned_class, topics, unit_titles,
             max_retries=2,
             request_timeout=TIMEOUTS.get(kind, DEFAULT_TIMEOUT),
             groq_completion_limit=COMPLETION_LIMITS.get(kind, DEFAULT_COMPLETION_LIMIT),
+            local_fallback=False,
         )
     # The provider that actually answered, not the one configured first. A teacher
     # reporting a bad deck should not have us guessing which model wrote it.

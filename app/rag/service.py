@@ -147,6 +147,7 @@ Type: {chunk.source_type}
     result = llm_client.generate_content(
         prompt=prompt,
         response_mime_type="application/json",
+        local_fallback=False,
         **options,
     )
 

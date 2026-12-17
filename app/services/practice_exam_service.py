@@ -264,6 +264,7 @@ class PracticeExamService:
             raw = llm_client.generate_content(
                 prompt=generation_prompt(body.count, kinds, context, materials, recent),
                 max_retries=1, request_timeout=30, groq_completion_limit=4200,
+                local_fallback=False,
             )
             generated = GeneratedExam.model_validate(raw)
             if len(generated.questions) != body.count:

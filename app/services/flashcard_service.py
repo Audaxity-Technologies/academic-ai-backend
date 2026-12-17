@@ -429,6 +429,7 @@ class FlashcardService:
                     f"\nOptional topic: {json.dumps(topic.title if topic else None)}"
                     f"\nExisting prompts: {json.dumps(sorted(previous))[:1200]}\nSource:\n{source}"
                 ), max_retries=1, request_timeout=30, groq_completion_limit=2200,
+                local_fallback=False,
             )
             generated = GeneratedCards.model_validate(output)
             source_text = comparable(source)

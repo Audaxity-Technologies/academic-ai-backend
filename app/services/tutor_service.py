@@ -169,7 +169,9 @@ def _generate(prompt: str) -> dict:
                                            request_timeout=40, **options)
     except Exception as exc:  # not configured, or failed: use the configured chain
         logger.warning("Tutor: Groq unavailable (%s); using the fallback chain", type(exc).__name__)
-    return llm_client.generate_content(prompt=prompt, request_timeout=30, **options)
+    # Never the small model on the server: a student would learn from its mistakes.
+    return llm_client.generate_content(prompt=prompt, request_timeout=30,
+                                       local_fallback=False, **options)
 
 
 def _normalise(text: str) -> str:

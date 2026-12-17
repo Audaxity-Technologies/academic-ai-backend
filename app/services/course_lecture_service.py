@@ -305,6 +305,7 @@ def _write_part(note: Note, style: str, language: str, minutes: int,
         prompt=_part_prompt(content, style, language, minutes, position, total,
                             title, recap),
         max_retries=1, request_timeout=90, groq_completion_limit=limit,
+        local_fallback=False,
     )
     part = GeneratedLectureScript.model_validate(raw)
     # The existing guarantee, unchanged: every anchor must exist in *this* note.

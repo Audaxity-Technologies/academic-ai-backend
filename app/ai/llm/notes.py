@@ -1,5 +1,5 @@
 from app.ai.llm.prompts import LECTURE_NOTES_PROMPT
-from app.ai.llm.llm_client import llm_client
+from app.ai.llm.llm_client import ProvidersUnavailable, llm_client
 from app.ai.llm.merge_notes import merge_notes
 import json
 from app.schemas.note import NoteContent
@@ -14,7 +14,11 @@ def generate_notes(transcript: str) -> dict:
             prompt=prompt,
             response_mime_type="application/json",
             max_retries=3,
-            base_delay=2.0
+            base_delay=2.0,
+            rate_limit_waits=3,
+            # Students learn from these. With every good model out, the lecture fails
+            # with a reason and a retry button rather than being written by a weak one.
+            local_fallback=False,
         )
         return NoteContent.model_validate(notes).model_dump()
     except json.JSONDecodeError as e:
@@ -45,6 +49,8 @@ def generate_notes_from_transcript(transcript: str, chunks: list[str]) -> dict:
         try:
             notes = generate_notes(chunk)
             chunk_notes.append(notes)
+        except ProvidersUnavailable:
+            raise  # Said to the teacher as "try again later", not as a bad transcript.
         except Exception as e:
             print(f"[NOTES] Failed to generate notes for chunk {i+1}: {e}")
             raise RuntimeError(
