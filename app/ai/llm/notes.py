@@ -14,8 +14,7 @@ def generate_notes(transcript: str) -> dict:
             prompt=prompt,
             response_mime_type="application/json",
             max_retries=3,
-            base_delay=2.0,
-            economy=True,
+            base_delay=2.0
         )
         return NoteContent.model_validate(notes).model_dump()
     except json.JSONDecodeError as e:

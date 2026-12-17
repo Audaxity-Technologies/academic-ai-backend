@@ -63,16 +63,6 @@ RETRY_AFTER_PATTERN = re.compile(
     r"try again in ((?:[0-9]*\.?[0-9]+\s*(?:ms|h|m|s)(?![a-z]))+)", re.I)
 DURATION_PART = re.compile(r"([0-9]*\.?[0-9]+)\s*(ms|h|m|s)", re.I)
 UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
-# Gemini's Flex tier: the same model at half the price, for work nobody is watching
-# a spinner for. Google may queue a request (1-15 minutes) or turn it away when busy,
-# never upgrades it by itself, and does not offer the tier to free keys.
-FLEX_TIMEOUT_SECONDS = 600
-# After Flex turns a request away, go straight to the normal tier for this long, so a
-# lecture sent in several parts waits for a busy Flex once rather than once a part.
-FLEX_PAUSE_SECONDS = 30 * 60
-# A key that cannot use Flex at all (a free one, or a model without it) will not gain it
-# in half an hour, and a free key has few requests a day to spend finding that out.
-FLEX_REFUSED_SECONDS = 24 * 60 * 60
 SHORT_WINDOW_LIMITS = {"TPM", "RPM"}
 DAILY_LIMITS = {"TPD", "RPD"}
 
@@ -202,7 +192,6 @@ class LLMClient:
         groq_completion_limit: int | None = None,
         provider: Provider | None = None,
         rate_limit_waits: int = 0,
-        economy: bool = False,
     ) -> dict:
         """
         Generate content using primary provider with fallback to secondary.
@@ -216,17 +205,8 @@ class LLMClient:
         a request with a long client budget) wait out a per-minute limit when every
         provider failed and at least one was rate limited, then try the chain again,
         at most that many times. The default keeps failing fast.
-
-        `economy` is for background work: when Gemini is first in the chain, its
-        half-price Flex tier is tried once before the chain runs as usual. Set
-        GEMINI_FLEX=off to turn it off everywhere.
         """
         chain = [provider] if provider else [self.primary_provider] + self.fallback_providers
-        if economy and chain[0] == "gemini" and self._flex_allowed():
-            try:
-                return self._generate_on_flex(prompt, response_mime_type)
-            except Exception as exc:
-                print(f"[LLMClient] Flex did not answer ({type(exc).__name__}); using the normal tier")
         for waited in range(rate_limit_waits + 1):
             failures: list[dict] = []
             try:
@@ -240,42 +220,6 @@ class LLMClient:
                     raise
             print(f"[LLMClient] Rate limited on every provider; trying again in {delay:.1f} seconds")
             time.sleep(delay)
-
-    # Class-level so a client built without __init__ (as tests do) has it too.
-    _flex_paused_until = 0.0
-
-    def _flex_allowed(self) -> bool:
-        return (self.gemini_client is not None
-                and os.getenv("GEMINI_FLEX", "on").strip().lower() not in {"off", "0", "false", "no"}
-                and time.monotonic() >= self._flex_paused_until)
-
-    def _generate_on_flex(self, prompt: str, response_mime_type: str) -> dict:
-        """One attempt on the half-price tier. Raises on any failure."""
-        model = self.models["gemini"]
-        print(f"[LLMClient] Trying gemini on Flex, model: {model}")
-        started_at, started = time.time(), time.monotonic()
-        self._last_usage = None
-        event = {"provider": "gemini", "model": model, "attempt": 1, "service_tier": "flex",
-                 "started_at": started_at, "timeout_seconds": FLEX_TIMEOUT_SECONDS}
-        try:
-            response = self._call_gemini(
-                prompt, model, response_mime_type, FLEX_TIMEOUT_SECONDS, service_tier="flex")
-        except Exception as exc:
-            # An unreadable answer says nothing about Flex being busy, so only a request
-            # that was refused or timed out pauses it.
-            detail = classify_error(exc)
-            if not isinstance(exc, ValueError):
-                refused = detail["http_status"] in (400, 403) or "free_tier" in str(exc)
-                self._flex_paused_until = time.monotonic() + (
-                    FLEX_REFUSED_SECONDS if refused else FLEX_PAUSE_SECONDS)
-            _record(**_context.get(), **event, ok=False, usage=self._last_usage,
-                    latency_ms=round((time.monotonic() - started) * 1000, 1), **detail)
-            raise
-        _record(**_context.get(), **event, ok=True, usage=self._last_usage,
-                latency_ms=round((time.monotonic() - started) * 1000, 1),
-                http_status=None, rate_limited=False, limit_kind=None,
-                retry_after_seconds=None, error=None)
-        return response
 
     def _generate_once(
         self, providers, failures, prompt, response_mime_type, max_retries,
@@ -373,8 +317,7 @@ class LLMClient:
         return json.loads(content)
 
     def _call_gemini(
-        self, prompt: str, model: str, response_mime_type: str, timeout: float | None = None,
-        service_tier: str | None = None,
+        self, prompt: str, model: str, response_mime_type: str, timeout: float | None = None
     ) -> dict:
         """Call Gemini API"""
         if self.gemini_client is None:
@@ -390,7 +333,6 @@ class LLMClient:
             config=types.GenerateContentConfig(
                 response_mime_type=response_mime_type,
                 http_options=http_options,
-                service_tier=service_tier,
             ),
         )
         
