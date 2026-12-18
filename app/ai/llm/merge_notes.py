@@ -177,6 +177,8 @@ def merge_notes(chunk_notes: list[dict]) -> dict:
         response_mime_type="application/json",
         max_retries=3,
         base_delay=2.0,
+        rate_limit_waits=3,
+        local_fallback=False,
     )
 
     if not isinstance(result, dict):

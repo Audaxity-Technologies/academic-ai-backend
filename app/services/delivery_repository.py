@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.constants import NoteStatus
@@ -82,6 +82,19 @@ def collect(db: Session, context) -> list[dict]:
         if when:
             published_dates.setdefault(course_id, []).append(when)
 
+    # When each class still waiting for its notes was taught. Kept by the date of the
+    # class, so a week can say how many of its own classes reached students.
+    waiting_dates: dict[UUID, list[date]] = {}
+    for course_id, created in db.execute(
+        select(Lecture.course_id, Lecture.created_at)
+        .outerjoin(Note, Note.lecture_id == Lecture.id)
+        .where(Lecture.course_id.in_(course_ids),
+               or_(Note.id.is_(None), Note.status != NoteStatus.APPROVED))
+    ):
+        when = _as_date(created)
+        if when:
+            waiting_dates.setdefault(course_id, []).append(when)
+
     # Enrolment, straight off the association table. Used only to show how many
     # students a delivery problem affects — it is never joined to anything about an
     # individual's work.
@@ -113,6 +126,7 @@ def collect(db: Session, context) -> list[dict]:
             "published": len(published_dates.get(course.id, [])),
             "lecture_dates": lecture_dates.get(course.id, []),
             "published_dates": published_dates.get(course.id, []),
+            "waiting_dates": waiting_dates.get(course.id, []),
             "has_syllabus": course.id in syllabus,
             "coverage": coverage.get(course.id),
             "term_start": terms.get(course.id, (None, None))[0],

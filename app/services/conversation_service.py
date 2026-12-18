@@ -75,7 +75,7 @@ class ConversationService:
                     prompt=("Return a JSON object with a nonempty answer string. This is general AI "
                             "guidance. Never invent citations. Use history only to resolve follow-ups. "
                             f"Style: {style}\nHistory: {json.dumps(history)}\nQuestion: {json.dumps(content)}"),
-                    max_retries=1, request_timeout=25,
+                    max_retries=1, request_timeout=25, local_fallback=False,
                 )
                 answer, citations = result["answer"], None
             if not isinstance(answer, str) or not answer.strip():

@@ -8,10 +8,13 @@ from app.database.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.note import CourseNoteResponse, NoteResponse, NoteUpdate
 from app.services.note_service import NoteService
+from app.services.storage import get_storage, lecture_key
+from app.services.stored_files import serve_stored_file
 from app.services.course_service import CourseService
 from app.services.material_access import authorize_note
 from app.core.constants import UserRole, NoteStatus
 from fastapi.responses import FileResponse
+import tempfile
 from pathlib import Path
 from typing import Literal
 from sqlalchemy import delete, select
@@ -159,16 +162,29 @@ def update_note(
     if request.title is not None:
         content["title"] = request.title
     if changed:
-        output = Path("outputs")
-        output.mkdir(exist_ok=True)
+        # Generate a matching revision before committing new note content. The files
+        # are made in a temporary directory and then stored, so this works the same on
+        # a machine whose own disk does not survive the next deploy.
         revision = f"{note.id}_{uuid4().hex}"
-        pdf_path = output / f"{revision}.pdf"
-        html_path = output / f"{revision}.html"
-        # Generate a matching revision before committing new note content.
-        generate_pdf(content, str(pdf_path))
-        render_html(content, str(html_path))
-        note.pdf_path, note.html_path = str(pdf_path), str(html_path)
-        note.lecture.pdf_path, note.lecture.html_path = str(pdf_path), str(html_path)
+        with tempfile.TemporaryDirectory() as workspace:
+            pdf_file = Path(workspace) / f"{revision}.pdf"
+            html_file = Path(workspace) / f"{revision}.html"
+            generate_pdf(content, str(pdf_file))
+            render_html(content, str(html_file))
+            lecture = note.lecture
+            # The institution only shapes the key's prefix, so a lecture whose course
+            # is not loaded still gets a valid, course-scoped key.
+            institution = getattr(getattr(lecture, "course", None), "institution_id", None)
+            lecture_id = getattr(lecture, "id", None) or note.lecture_id
+            pdf_key = lecture_key(institution, lecture.course_id, lecture_id,
+                                  f"{revision}.pdf")
+            html_key = lecture_key(institution, lecture.course_id, lecture_id,
+                                   f"{revision}.html")
+            storage = get_storage()
+            storage.put(pdf_key, pdf_file, content_type="application/pdf")
+            storage.put(html_key, html_file, content_type="text/html")
+        note.pdf_path, note.html_path = pdf_key, html_key
+        note.lecture.pdf_path, note.lecture.html_path = pdf_key, html_key
     updated_note = note_service.update_note(
         note=note,
         title=request.title,
@@ -195,8 +211,8 @@ def download_note(
     note = authorize_note(db, current_user, NoteService(db).get_note(note_id))
     if not note.pdf_path:
         raise HTTPException(status_code=404, detail="PDF is not available for this note")
-    root = Path("outputs").resolve()
-    target = Path(note.pdf_path).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
-        raise HTTPException(status_code=404, detail="PDF file not found")
-    return FileResponse(target, media_type="application/pdf", filename=f"lecture-{note.id}.pdf")
+    # Authorised above. On an object store the browser is redirected to a short-lived
+    # signed link, so the PDF never travels through the API process.
+    return serve_stored_file(note.pdf_path, filename=f"lecture-{note.id}.pdf",
+                             media_type="application/pdf",
+                             missing="PDF file not found")

@@ -97,6 +97,21 @@ class Settings(BaseSettings):
     RETENTION_RECORDING_DAYS: int = Field(default=90, ge=0, le=3650)
     RETENTION_DEBUG_DAYS: int = Field(default=90, ge=0, le=3650)
 
+    # Where lecture audio, syllabi and generated documents are kept
+    # (app/services/storage.py).
+    #
+    # "local" is the directory tree this project has always used, and is correct for a
+    # laptop and for the single-server deployment. It is also the rollback from any
+    # cloud deployment: one setting, no data migration, because the local tree is never
+    # written to by the hosted one.
+    #
+    # "upstash_blob" stores objects in a private bucket over HTTPS, which a hosted API
+    # needs for two reasons: its own filesystem is temporary, and it no longer shares a
+    # disk with the AI worker. Needs UPSTASH_BLOB_TOKEN in the environment.
+    STORAGE_BACKEND: Literal["local", "upstash_blob"] = "local"
+    # Root for the local backend. Keys become paths beneath it.
+    STORAGE_LOCAL_ROOT: str = "storage"
+
     SYLLABUS_TOP_K: int = Field(default=10, ge=1, le=40)
     SYLLABUS_CHUNK_SIZE: int = Field(default=1800, ge=200, le=6000)
     # Carried between transcript windows so teaching that straddles a boundary is still verified.
@@ -118,9 +133,6 @@ class Settings(BaseSettings):
     MASTERY_STRONG_CONFIDENCE: float = Field(default=0.6, ge=0.0, le=1.0)
     # Retention below this asks for a review.
     MASTERY_REVIEW_RETENTION: float = Field(default=0.7, ge=0.0, le=1.0)
-
-    OPENALEX_API_KEY: SecretStr | None = None
-    CROSSREF_MAILTO: str | None = None
 
     # Authentication
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "change_me")

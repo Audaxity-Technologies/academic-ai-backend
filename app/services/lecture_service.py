@@ -55,15 +55,24 @@ class LectureService:
         segments: list | None = None,
     ) -> Transcript:
 
+        if transcript_path:
+            lecture.transcript_path = transcript_path
+
+        # A lecture has one transcript. One kept from a run that found nothing to
+        # teach is replaced when the recording is tried again.
+        existing = self.transcript_repository.get_by_lecture(lecture.id)
+        if existing is not None:
+            existing.content = content
+            existing.language = language
+            existing.segments = segments
+            return self.transcript_repository.update(existing)
+
         transcript = Transcript(
             lecture_id=lecture.id,
             content=content,
             language=language,
             segments=segments,
         )
-
-        if transcript_path:
-            lecture.transcript_path = transcript_path
 
         self.transcript_repository.create(transcript)
 

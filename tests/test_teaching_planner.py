@@ -39,6 +39,8 @@ TABLES = [
     "syllabus_topics", "syllabus_subtopics", "teaching_plans", "planned_classes",
     "planned_class_topics", "class_materials", "lectures", "transcripts", "notes",
     "syllabus_mappings",
+    # Class materials sit behind an institution feature switch, which reads these.
+    "institutions", "institution_settings", "institution_memberships",
 ]
 
 

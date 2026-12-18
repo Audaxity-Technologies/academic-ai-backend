@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -7,6 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.ai.llm.llm_client import ProvidersUnavailable
+from app.ai.syllabus.compact_lists import expand_compact_lists
 from app.ai.syllabus.structurer import inspect_hierarchy, parse_syllabus
 from app.core.config import settings
 from app.models.course import Course
@@ -14,6 +16,8 @@ from app.models.syllabus import SyllabusTopic
 from app.models.syllabus_document import SyllabusDocument
 from app.models.syllabus_unit import SyllabusUnit
 from app.rag.embeddings import embed_documents
+from app.services.storage import course_key, get_storage
+from app.services.stored_files import file_for_processing
 from app.schemas.syllabus_document import SyllabusHierarchy
 from app.services.syllabus_continuity_service import link_versions
 
@@ -69,6 +73,59 @@ class DocumentConflict(ValueError):
     pass
 
 
+# Words that appear in course titles without saying what the subject is.
+_TITLE_NOISE = frozenset({
+    "and", "of", "the", "to", "in", "for", "with", "introduction", "course", "theory",
+    "lab", "laboratory", "demo", "advanced", "basic", "basics", "fundamentals",
+    "principles", "i", "ii", "iii", "iv", "unit", "semester", "class", "engineering",
+})
+
+
+def _subject_words(text: str | None) -> set[str]:
+    return {word for word in re.findall(r"[a-z]+", (text or "").lower())
+            if word not in _TITLE_NOISE}
+
+
+def _abbreviates(short: str, full: str) -> bool:
+    """Whether a word in capitals ("DBMS", "OS") could stand for the other title.
+
+    Its letters must appear in order, from the first letter of the title. Loose on
+    purpose: a missed warning costs less than a wrong one.
+    """
+    letters = re.sub(r"[^a-z]", "", full.lower())
+    for word in re.findall(r"\b[A-Z]{2,6}\b", short):
+        remaining = iter(letters)
+        if letters[:1] == word[0].lower() and all(c in remaining for c in word.lower()):
+            return True
+    return False
+
+
+def subject_mismatch(hierarchy, course) -> str | None:
+    """A warning when the syllabus appears to be for a different course.
+
+    An Operating Systems syllabus was once confirmed on a Physics course: coverage
+    fell to 0% and the institution was told the course was 96% behind. This warns and
+    does not refuse, because names legitimately differ ("DBMS", "Database Systems").
+    It stays silent when there is nothing to compare, when the course code matches,
+    or when the titles share a word or one could abbreviate the other.
+    """
+    subject, name = getattr(hierarchy, "subject_name", None), getattr(course, "name", None)
+    if not subject or not name:
+        return None
+    squash = lambda text: re.sub(r"[^a-z0-9]", "", (text or "").lower())  # noqa: E731
+    code = squash(getattr(hierarchy, "course_code", None))
+    if code and code == squash(getattr(course, "code", None)):
+        return None
+    theirs, ours = _subject_words(subject), _subject_words(name)
+    if not theirs or not ours or theirs & ours:
+        return None
+    if _abbreviates(name, subject) or _abbreviates(subject, name):
+        return None
+    return (f"This looks like the syllabus for \u201c{subject}\u201d, and this course is "
+            f"\u201c{name}\u201d. Check you uploaded the right document: coverage and the "
+            "teaching plan will follow it.")
+
+
 class SyllabusDocumentService:
     def __init__(self, db: Session):
         self.db = db
@@ -78,12 +135,24 @@ class SyllabusDocumentService:
         version = self.db.scalar(select(func.max(SyllabusDocument.version)).where(
             SyllabusDocument.course_id == course_id
         ))
+        # The document reaches the store before the row exists, under a key scoped to
+        # its institution and course. `file_path` holds that key; it used to hold a
+        # filesystem path, and rows written then are still read correctly.
+        course = self.db.get(Course, course_id)
+        suffix = path.suffix.lower()
+        key = course_key(getattr(course, "institution_id", None), course_id, "syllabi",
+                         f"{uuid4().hex}{suffix}")
+        get_storage().put(key, path)
         document = SyllabusDocument(
-            course_id=course_id, file_path=str(path.resolve()), original_filename=filename,
-            file_type=path.suffix[1:], version=(version or 0) + 1, is_active=False,
+            course_id=course_id, file_path=key, original_filename=filename,
+            file_type=suffix[1:], version=(version or 0) + 1, is_active=False,
         )
         self.db.add(document)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except Exception:
+            get_storage().delete(key)
+            raise
         return document
 
     def lock_document(self, document):
@@ -99,7 +168,7 @@ class SyllabusDocumentService:
                 and document.updated_at > datetime.now(UTC) - timedelta(minutes=15)):
             raise DocumentConflict("This document is already being parsed.")
         attempt = uuid4()
-        path = document.file_path
+        stored = document.file_path
         document.parsing_attempt = attempt
         document.parsing_status = "extracting"
         document.parsing_error = None
@@ -125,10 +194,19 @@ class SyllabusDocumentService:
             and (document.file_type or "").lower() == "pdf"
         )
         try:
-            hierarchy, report, _ = parse_syllabus(
-                path, on_stage=publish_stage, native_pdf=native_pdf
-            )
+            # Parsing happens in a later request than the upload, so on an object store
+            # the document has to come back to this machine first. On the local backend
+            # this hands over the file where it already is, without copying it.
+            with file_for_processing(stored, suffix=f".{document.file_type or 'pdf'}") as path:
+                hierarchy, report, _ = parse_syllabus(
+                    path, on_stage=publish_stage, native_pdf=native_pdf
+                )
             lock_attempt()
+            course = self.db.get(Course, document.course_id)
+            mismatch = subject_mismatch(hierarchy, course)
+            if mismatch:
+                report.warnings.insert(0, mismatch)
+                report.needs_review = True
             document.hierarchy = hierarchy.model_dump(mode="json")
             document.parsing_report = report.model_dump(mode="json")
             document.parsing_status = "completed"
@@ -145,6 +223,44 @@ class SyllabusDocumentService:
                 document.parsing_error = parse_failure_message(exc)
                 self.db.commit()
             raise
+
+    def split_again(self, document):
+        """A new draft of a confirmed syllabus, with its run-on modules split.
+
+        Syllabuses confirmed before `compact_lists` existed can hold one topic called
+        "Content" per module. A confirmed version is immutable, because lectures are
+        aligned to its topics, so this does not touch it: it copies the hierarchy into
+        the next version, splits that, and leaves the teacher to review and confirm it
+        as they would an upload. No model is called.
+        """
+        if document.confirmed_at is None or document.hierarchy is None:
+            raise ValueError("Only a confirmed syllabus can be split again.")
+        hierarchy = SyllabusHierarchy.model_validate(document.hierarchy)
+        expanded, created = expand_compact_lists(hierarchy)
+        if not expanded:
+            raise ValueError("Every module already lists its topics separately.")
+        self.db.scalar(select(Course.id).where(
+            Course.id == document.course_id).with_for_update())
+        version = self.db.scalar(select(func.max(SyllabusDocument.version)).where(
+            SyllabusDocument.course_id == document.course_id)) or 0
+        old = document.parsing_report or {}
+        _, topics, subtopics = inspect_hierarchy(hierarchy, old.get("pages_processed", 1))
+        draft = SyllabusDocument(
+            course_id=document.course_id, file_path=document.file_path,
+            original_filename=document.original_filename, file_type=document.file_type,
+            version=version + 1, is_active=False, parsing_status="completed",
+            parsed_at=func.now(), hierarchy=hierarchy.model_dump(mode="json"),
+            parsing_report={
+                **old, "units": len(hierarchy.units), "topics": topics,
+                "subtopics": subtopics, "needs_review": True,
+                "warnings": [f"{expanded} modules were split into {created} topics from "
+                             "the syllabus's own wording. Check that each topic reads "
+                             "as something you teach."],
+            })
+        self.db.add(draft)
+        self.db.commit()
+        self.db.refresh(draft)
+        return draft
 
     def save_draft(self, document, hierarchy):
         self.lock_document(document)

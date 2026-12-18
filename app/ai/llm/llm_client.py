@@ -192,6 +192,7 @@ class LLMClient:
         groq_completion_limit: int | None = None,
         provider: Provider | None = None,
         rate_limit_waits: int = 0,
+        local_fallback: bool = True,
     ) -> dict:
         """
         Generate content using primary provider with fallback to secondary.
@@ -205,8 +206,13 @@ class LLMClient:
         a request with a long client budget) wait out a per-minute limit when every
         provider failed and at least one was rate limited, then try the chain again,
         at most that many times. The default keeps failing fast.
+
+        `local_fallback=False` leaves out the small model on this machine, for work
+        where a weak answer is worse than a clear "try again later".
         """
         chain = [provider] if provider else [self.primary_provider] + self.fallback_providers
+        if not local_fallback and provider is None:
+            chain = [name for name in chain if name != "ollama"]
         for waited in range(rate_limit_waits + 1):
             failures: list[dict] = []
             try:

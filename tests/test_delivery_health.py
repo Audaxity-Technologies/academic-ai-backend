@@ -278,6 +278,16 @@ def test_the_timeline_separates_teaching_from_publishing():
     assert sum(week["published"] for week in timeline) == 1
 
 
+def test_a_week_says_how_many_of_its_own_classes_students_cannot_read():
+    # Counted by the week the class was taught. Counting by the day notes were last
+    # edited put an old class approved today into this week's column.
+    taught = weekly(4)
+    timeline = delivery_timeline(
+        [course(lecture_dates=taught, waiting_dates=[taught[0]])], TODAY, weeks=6)
+    assert sum(week["waiting"] for week in timeline) == 1
+    assert all(week["waiting"] <= week["delivered"] for week in timeline)
+
+
 def test_the_current_week_is_marked_partial():
     timeline = delivery_timeline([course()], TODAY, weeks=4)
     assert timeline[-1]["partial"] is True

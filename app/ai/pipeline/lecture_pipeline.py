@@ -8,6 +8,8 @@ from app.ai.pipeline.chunking import chunk_transcript
 from app.ai.export.pdf_generator import generate_pdf
 from app.ai.export.html_renderer import render_html
 
+# Scratch space on whichever machine runs the pipeline. The caller stores the
+# finished PDF and HTML and records their keys; nothing durable lives here.
 OUTPUT_DIR = Path("outputs")
 OUTPUT_DIR.mkdir(exist_ok=True)
 

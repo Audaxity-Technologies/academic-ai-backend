@@ -39,7 +39,9 @@ from app.models.user import User
 from app.rag.retriever import hybrid_search
 from app.rag.reranker import rerank_if_ready as rerank
 from app.services.conversation_service import ConversationService
+from app.services.course_evidence import course_map, structured_evidence
 from app.services.course_service import CourseService
+from app.services.exam_prep_service import course_material
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +76,7 @@ Use the NOTES below as your evidence. Rules:
    material in the NOTES (if the NOTES do not cover this question, steer back to them).
 
 Explanation style: {level}
-{conversation}
+{course}{conversation}
 Return JSON exactly like:
 {{"supported": true, "answer": "markdown", "general_explanation": "", "sources": [1, 2], "follow_ups": ["...", "..."]{check_field}}}
 
@@ -99,6 +101,24 @@ SPOKEN CONVERSATION: the student is talking with you aloud and will hear your re
   by telling them kindly whether it is right, partly right or wrong, and why, using
   the NOTES; then continue the explanation briefly before the next check question.
 - If the student asks to stop being quizzed, set "check_question" to "".
+"""
+
+
+COURSE_RULES = """
+WHOLE-COURSE TUTOR: you are teaching this student the entire subject from their own
+teacher's lectures.
+- Lead with what the teacher stressed, and say so ("Your teacher stressed that...").
+- Use the teacher's own examples from the NOTES before any other, and say which lecture
+  they came from. Never credit the teacher with something the NOTES do not show.
+- Passages marked "said in class" are the teacher speaking, from the recording.
+- When asked to teach a module or the course, teach ONE manageable part now, in teaching
+  order, up to about 400 words; end by naming the part that comes next. If the
+  conversation shows parts already taught, continue from the next one.
+- Offer "Next part" or "Quiz me on this" among the follow-ups when teaching in parts.
+- If a module is listed as not taught yet, say that plainly.
+
+THE COURSE SO FAR (for orientation only; not evidence, do not cite it):
+{map}
 """
 
 
@@ -149,7 +169,9 @@ def _generate(prompt: str) -> dict:
                                            request_timeout=40, **options)
     except Exception as exc:  # not configured, or failed: use the configured chain
         logger.warning("Tutor: Groq unavailable (%s); using the fallback chain", type(exc).__name__)
-    return llm_client.generate_content(prompt=prompt, request_timeout=30, **options)
+    # Never the small model on the server: a student would learn from its mistakes.
+    return llm_client.generate_content(prompt=prompt, request_timeout=30,
+                                       local_fallback=False, **options)
 
 
 def _normalise(text: str) -> str:
@@ -331,6 +353,19 @@ class TutorService:
         # answers from interleaving in one conversation.
         self.ensure_index(course_id)
 
+        # Across the whole course, the question may be about its shape ("teach me module
+        # 3", "what did my teacher stress?"), which no search can find.
+        modules, untaught, structured = [], [], None
+        if lecture is None:
+            try:
+                modules, untaught = course_material(self.db, course_id, user)
+            except Exception as exc:
+                self.db.rollback()
+                logger.warning("Tutor: no course map (%s)", type(exc).__name__)
+            if not verified_selection:
+                structured = structured_evidence(
+                    question, [m["content"] for m in history if m["role"] == "user"], modules)
+
         search_query = question
         if history and len(question.split()) <= 12:
             previous = next((item["content"] for item in reversed(history)
@@ -343,10 +378,12 @@ class TutorService:
             search_query = f"{verified_selection['text'][:400]}\n{search_query}"
 
         try:
-            candidates = hybrid_search(self.db, search_query, course_id, candidate_limit=12,
-                                       final_limit=6,
-                                       lecture_id=lecture.id if lecture else None)
-            ranked = rerank(search_query, candidates, top_k=4)
+            # A semester holds more near-matches than one lecture, so it keeps more.
+            candidates = [] if structured else hybrid_search(
+                self.db, search_query, course_id, candidate_limit=12 if lecture else 20,
+                final_limit=6 if lecture else 10,
+                lecture_id=lecture.id if lecture else None)
+            ranked = rerank(search_query, candidates, top_k=4 if lecture else 6)
         except Exception as exc:
             self.db.rollback()
             logger.warning("Tutor retrieval failed (%s)", type(exc).__name__)
@@ -366,7 +403,15 @@ class TutorService:
                 "section": meta.get("section_heading") or None,
                 "lecture_title": meta.get("note_title") or meta.get("lecture_title"),
             })
-            notes_text.append(f"[{index}] {chunk.title}\n{chunk.content[:1800]}")
+            label = chunk.title
+            if chunk.source_type == "transcript":
+                label = f"{chunk.title} (said in class)"
+            elif lecture is None and sources[-1]["lecture_title"]:
+                label = f"{sources[-1]['lecture_title']} / {chunk.title}"
+            notes_text.append(f"[{index}] {label}\n{chunk.content[:1800]}")
+        for index, item in enumerate(structured or [], start=1):
+            sources.append({"id": index, **item["source"]})
+            notes_text.append(f"[{index}] {item['text']}")
 
         scope = (f'the lecture "{note.title or lecture.title}"' if lecture
                  else "their course material")
@@ -390,6 +435,8 @@ class TutorService:
             notes="\n\n".join(notes_text) or "(No passages in the notes matched this question.)",
             history=json.dumps(history, ensure_ascii=False) if history else "(none)",
             question=json.dumps(question, ensure_ascii=False),
+            course=(COURSE_RULES.format(map=course_map(modules, untaught))
+                    if lecture is None and modules else ""),
             conversation=CONVERSATION_RULES if conversation else "",
             check_field=', "check_question": "..."' if conversation else "",
         )

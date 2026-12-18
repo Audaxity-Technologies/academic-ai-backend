@@ -36,7 +36,13 @@ def main() -> int:
     client = shared_state.redis_client()
     from rq import Queue, Worker
 
-    print(f"Working the '{QUEUE_NAME}' queue at {settings.REDIS_URL}")
+    # The host, never the URL: REDIS_URL carries the password, and a worker's log is
+    # the least private thing about a laptop deployment — it gets pasted into chats
+    # and issues. urlsplit().hostname drops the credentials for us.
+    from urllib.parse import urlsplit
+
+    host = urlsplit(settings.REDIS_URL).hostname or "the configured host"
+    print(f"Working the '{QUEUE_NAME}' queue at {host}")
     Worker([Queue(QUEUE_NAME, connection=client)], connection=client).work(
         with_scheduler=False)
     return 0

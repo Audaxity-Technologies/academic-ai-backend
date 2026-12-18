@@ -34,6 +34,7 @@ from app.models.student_notification import (
     NOTIFICATION_KINDS, REVISION_DUE, StudentNotification,
 )
 from app.models.study_plan import StudyGoal
+from app.models.syllabus import SyllabusTopic
 from app.models.topic_mastery import TopicMastery
 from app.services import student_links as links
 from app.services.student_profile_service import get_profile
@@ -134,19 +135,20 @@ def collect(db, user, profile) -> list[dict]:
             })
 
     if REVISION_DUE in kinds:
-        due = db.scalars(select(TopicMastery).where(
+        due = db.execute(select(TopicMastery, SyllabusTopic.title).join(
+            SyllabusTopic, SyllabusTopic.id == TopicMastery.topic_id).where(
             TopicMastery.user_id == user.id,
             TopicMastery.course_id.in_(course_ids),
             TopicMastery.next_review_at.is_not(None),
             TopicMastery.next_review_at <= now,
         ).order_by(TopicMastery.next_review_at).limit(5)).all()
-        for row in due:
+        for row, topic_title in due:
             day = row.next_review_at.date().isoformat()
             rows.append({
                 "kind": REVISION_DUE,
                 "event_key": f"review:{row.topic_id}:{day}",
                 "course_id": row.course_id,
-                "title": "A topic is due for review",
+                "title": f"Time to review: {topic_title}",
                 "body": "Your estimated retention has fallen since you last showed this.",
                 "link": links.topic(row.course_id, row.topic_id),
                 "details": {"topic_id": str(row.topic_id)},

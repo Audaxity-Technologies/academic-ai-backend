@@ -1,5 +1,8 @@
 # Demonstration guide
 
+> Superseded by [Presenting Audaxity](../demo/PRESENTING.md), which starts with one
+> double-click and uses the current screens. Kept for its history.
+
 A rehearsed order of actions with the result you should see at each step. Read
 [Known limitations](KNOWN_LIMITATIONS.md) before presenting — two of them affect what you
 should and should not click.

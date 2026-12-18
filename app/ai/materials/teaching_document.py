@@ -113,7 +113,7 @@ def _call(prompt: str, timeout: int, limit: int) -> tuple[dict, dict]:
         raw = llm_client.generate_content(
             prompt=prompt, response_mime_type="application/json",
             max_retries=RETRIES, request_timeout=timeout,
-            groq_completion_limit=limit,
+            groq_completion_limit=limit, local_fallback=False,
         )
     ok = next((call for call in reversed(calls) if call.get("ok")), None)
     return raw, {"provider": (ok or {}).get("provider"), "model": (ok or {}).get("model")}

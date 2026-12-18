@@ -1,5 +1,9 @@
 from typing import Any
 
+# Raised when the shape of a passage changes. A course indexed with an older number is
+# re-indexed the next time it is searched; see `ensure_course_index`.
+INDEX_VERSION = 2
+
 
 def _clean(text: str | None) -> str:
     if not text:
@@ -35,6 +39,17 @@ def build_note_chunks(
         if heading:
             parts.append(f"Topic: {heading}")
 
+        # Before the explanation, not after it. The embedding model and the tutor's
+        # prompt both read a passage from the top and stop at a limit, and what the
+        # teacher stressed was the part being cut off.
+        emphasis = section.get("instructor_emphasis") or []
+
+        if emphasis:
+            parts.append(
+                "Instructor emphasis:\n"
+                + "\n".join(_clean(x) for x in emphasis)
+            )
+
         if explanation:
             parts.append(f"Explanation: {explanation}")
 
@@ -68,14 +83,6 @@ def build_note_chunks(
                     _clean(formula)
                     for formula in formulas
                 )
-            )
-
-        emphasis = section.get("instructor_emphasis") or []
-
-        if emphasis:
-            parts.append(
-                "Instructor emphasis:\n"
-                + "\n".join(_clean(x) for x in emphasis)
             )
 
         misconceptions = section.get("common_misconceptions") or []
@@ -139,11 +146,16 @@ def build_note_chunks(
 def build_transcript_chunks(
     transcript,
     lecture,
-    chunk_size: int = 1200,
-    overlap: int = 200,
+    chunk_size: int = 220,
+    overlap: int = 40,
 ) -> list[dict[str, Any]]:
     """
     Split lecture transcript into overlapping retrieval chunks.
+
+    About a minute and a half of speech each. They were 1,200 words, which the
+    embedding model (512 tokens) and the tutor's prompt (1,800 characters) both cut to
+    roughly the first 300: most of what a teacher said in class could be neither found
+    nor quoted.
     """
 
     text = _clean(transcript.content)

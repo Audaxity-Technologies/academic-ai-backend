@@ -13,6 +13,7 @@ enough that holding the request open would hit the client's timeout — the fail
 audit of this codebase found in the lecture upload path, and not one worth repeating.
 """
 import logging
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.features import require_feature
 from app.core.constants import UserRole
 from app.database.dependencies.auth import get_current_user
 from app.database.dependencies.database import get_db
@@ -45,6 +47,7 @@ from app.schemas.teaching_plan import (
     UpdateClassRequest,
 )
 from app.services.class_coverage_service import class_delivery
+from app.services.stored_files import serve_stored_file
 from app.services.class_material_service import (
     ClassMaterialService,
     MaterialConflict,
@@ -399,7 +402,7 @@ def delivery(planned_class_id: UUID, db: Session = Depends(get_db),
 # ---- material ----------------------------------------------------------------
 
 
-@router.get("/classes/{planned_class_id}/materials")
+@router.get("/classes/{planned_class_id}/materials", dependencies=[Depends(require_feature("class_materials"))])
 def list_materials(planned_class_id: UUID, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     planned = owned_class(db, user, planned_class_id)
@@ -408,7 +411,7 @@ def list_materials(planned_class_id: UUID, db: Session = Depends(get_db),
     return {"materials": service.summaries(planned.id)}
 
 
-@router.get("/classes/{planned_class_id}/materials/{kind}",
+@router.get("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(require_feature("class_materials"))],
             response_model=MaterialResponse)
 def get_material(planned_class_id: UUID, kind: str, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
@@ -430,7 +433,7 @@ def get_material(planned_class_id: UUID, kind: str, db: Session = Depends(get_db
     }
 
 
-@router.post("/classes/{planned_class_id}/materials/{kind}",
+@router.post("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(require_feature("class_materials"))],
              status_code=status.HTTP_202_ACCEPTED)
 def generate(planned_class_id: UUID, kind: str, tasks: BackgroundTasks,
              db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -449,7 +452,7 @@ def generate(planned_class_id: UUID, kind: str, tasks: BackgroundTasks,
     return {"material_id": material.id, "kind": kind, "status": material.status}
 
 
-@router.get("/materials/{material_id}/download")
+@router.get("/materials/{material_id}/download", dependencies=[Depends(require_feature("class_materials"))])
 def download_material(material_id: UUID, db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
     """Download a generated file. Only the .pptx has one today."""
@@ -460,16 +463,17 @@ def download_material(material_id: UUID, db: Session = Depends(get_db),
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Material not found.")
     owned_class(db, user, material.planned_class_id)
     try:
-        target = service.resolved_file(material)
+        stored = service.stored_file(material)
     except MaterialConflict as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
     planned = db.get(PlannedClass, material.planned_class_id)
-    name = f"class-{planned.sequence}-{material.kind}{target.suffix}"
-    return FileResponse(
-        target,
-        media_type=MEDIA_TYPES.get(target.suffix.lower(), FALLBACK_MEDIA_TYPE),
-        filename=name,
+    suffix = Path(stored).suffix.lower()
+    name = f"class-{planned.sequence}-{material.kind}{suffix}"
+    return serve_stored_file(
+        stored, filename=name,
+        media_type=MEDIA_TYPES.get(suffix, FALLBACK_MEDIA_TYPE),
+        missing="The generated file is no longer available. Retry it.",
     )
 
 

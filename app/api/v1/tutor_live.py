@@ -32,6 +32,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from app.ai.speech.answer_speech import ACCENTS, DEFAULT_ACCENT, DEFAULT_VOICE, VOICES
+from app.core import features
 from app.database.dependencies.auth import authenticate_token
 from app.database.session import SessionLocal
 from app.services.course_service import CourseService
@@ -79,6 +80,12 @@ async def live_tutor(socket: WebSocket) -> None:
         user = authenticate_token(db, str(request.get("token") or ""))
         course_id = UUID(str(request.get("course_id")))
         course = CourseService(db).get_course_for_user(course_id, user)
+        # The HTTP gate in router.py cannot reach a WebSocket, which authenticates
+        # here rather than through get_current_user.
+        if not features.features_for_user(db, user).get("ai_tutor", True):
+            await socket.close(POLICY, "Your institution has turned off the AI tutor")
+            db.close()
+            return
         # Two sessions a student wants, and the difference is what is briefed:
         # today's class on the afternoon of that class, or the whole subject so
         # far when an examination is coming.
