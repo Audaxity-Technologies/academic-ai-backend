@@ -13,11 +13,13 @@ where real students are enrolled. Answers are marked by the app's own grader and
 mastery is worked out from them by its own engine.
 
 Dates are counted back from the day it is first run. If the course already exists
-nothing is changed, so run it close to a demonstration.
+nothing is changed. To bring an existing course back to the middle of its term, run it
+with --refresh-dates; that moves dates and nothing else.
 
 Run `scripts.seed_demo` first, then:
 
     python -m scripts.seed_daa_demo
+    python -m scripts.seed_daa_demo --refresh-dates
 """
 import sys
 from datetime import UTC, date, datetime, time, timedelta
@@ -306,9 +308,79 @@ def seed(db: Session, now: datetime | None = None) -> bool:
     return True
 
 
+def _moved(value: datetime | None, by: timedelta) -> datetime | None:
+    return value + by if value else None
+
+
+def refresh_dates(db: Session, now: datetime | None = None) -> bool:
+    """Move the course's dates so that it is three weeks into its term again.
+
+    Only dates change: class days, when each recorded class and its notes were made,
+    and when the sample practice was done. The whole calendar moves, so whatever a
+    presenter did since (approving the waiting note, marking a class held) keeps its
+    place relative to the rest. Practice a student did for real is not touched. Mastery
+    is then worked out again from the moved answers.
+    """
+    now = now or datetime.now(UTC)
+    course = db.scalar(select(Course).where(Course.code == COURSE_CODE))
+    plan = db.scalar(select(TeachingPlan).where(
+        TeachingPlan.course_id == course.id,
+        TeachingPlan.status == PLAN_APPROVED)) if course else None
+    if plan is None:
+        print(f"  {COURSE_CODE} is not there; run without --refresh-dates first")
+        return False
+    classes = list(db.scalars(select(PlannedClass).where(
+        PlannedClass.teaching_plan_id == plan.id).order_by(PlannedClass.sequence)))
+    days = teaching_days(now.date(), len(classes))
+    shift = {item.id: at(day, 0) - at(item.scheduled_on, 0)
+             for item, day in zip(classes, days, strict=True)}
+    # Every class moves by about the same amount, give or take a weekend; the rest of
+    # the course moves by the first class's shift.
+    term = shift[classes[0].id]
+    for item, day in zip(classes, days, strict=True):
+        item.completed_at = _moved(item.completed_at, shift[item.id])
+        item.scheduled_on = day
+    course.start_date, course.end_date = days[0], days[-1] + timedelta(days=3)
+    plan.approved_at = _moved(plan.approved_at, term)
+    for document in db.scalars(select(SyllabusDocument).where(
+            SyllabusDocument.course_id == course.id)):
+        document.confirmed_at = _moved(document.confirmed_at, term)
+    for lecture in db.scalars(select(Lecture).where(Lecture.course_id == course.id)):
+        by = shift.get(lecture.planned_class_id, term)
+        lecture.created_at = lecture.created_at + by
+        lecture.updated_at = min(lecture.updated_at + by, now)
+        for note in db.scalars(select(Note).where(Note.lecture_id == lecture.id)):
+            note.created_at = note.created_at + by
+            note.updated_at = max(note.created_at, min(note.updated_at + by, now))
+
+    # Sample practice ends an hour ago, so nothing is dated in the future.
+    exams = [exam for exam in db.scalars(select(PracticeExam).where(
+        PracticeExam.course_id == course.id)) if exam.id in {
+        uuid5(NAMESPACE, f"daa:{name}@demo-college.example:{sitting}")
+        for name in ANSWERS for sitting in (0, 1)}]
+    if exams:
+        latest = max(exam.created_at for exam in exams)
+        by = now - timedelta(hours=1) - latest
+        for exam in exams:
+            exam.created_at = exam.created_at + by
+            submitted = datetime.fromisoformat(exam.result["submitted_at"]) + by
+            exam.result = {**exam.result, "submitted_at": submitted.isoformat()}
+        for student in {exam.user_id for exam in exams}:
+            recompute_course_mastery(db, student, course.id, plan.syllabus_document_id,
+                                     commit=False)
+    db.commit()
+    held = sum(day < now.date() for day in days)
+    print(f"  {COURSE_CODE} moved: class 1 on {days[0]}, {held} class days before "
+          f"today, {len(exams)} sample practice sets moved")
+    return True
+
+
 def main() -> None:
     with Session(engine) as db:
-        seed(db)
+        if "--refresh-dates" in sys.argv[1:]:
+            refresh_dates(db)
+        else:
+            seed(db)
 
 
 if __name__ == "__main__":
