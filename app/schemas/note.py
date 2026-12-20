@@ -47,6 +47,17 @@ class NotePicture(BaseModel):
         return value
 
 
+class Explorer(BaseModel):
+    """A figure whose numbers the student moves. Validated by
+    `app.ai.notes.interactive`, which is where its rules live."""
+
+    title: str
+    caption: str | None = None
+    variables: list[dict]
+    outputs: list[dict]
+    plot: dict | None = None
+
+
 class NoteSection(BaseModel):
     heading: str
     explanation: str
@@ -59,6 +70,8 @@ class NoteSection(BaseModel):
     # student's entire lecture library, not just itself. The reader has always
     # rendered a missing diagram by leaving it out.
     diagram: Diagram | None = None
+    # Rare, and dropped rather than repaired when the model gets it wrong.
+    interactive: Explorer | None = None
     instructor_emphasis: list[str] = []
     common_misconceptions: list[str] = []
     pictures: list[NotePicture] = []

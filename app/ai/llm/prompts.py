@@ -67,16 +67,31 @@ OTHER INSTRUCTIONS:
    syntax) of what THEY described. Do not diagram the textbook version of the
    topic, and do not produce a diagram for a class that described no process.
 
-6. Where the transcript contains back-and-forth Q&A between instructor and
+6. Where the instructor states a *quantitative* relationship — a cost, a rate,
+   a complexity, a formula with named quantities — you may add an "interactive"
+   figure to that section so the student can move the quantities and watch the
+   answer change. The same rule applies: the expressions must be the ones the
+   instructor gave. Do not add a figure for a relationship they did not state,
+   and do not invent a second curve to compare theirs against. **Most sections
+   have no "interactive" figure**, and leaving it out is the common answer.
+
+   Each variable needs a name used in the expressions (short, lower case), a
+   label a student reads, and min/max/step/value for its slider. Each output
+   needs a label and an expression over those variables. Operators + - * / ^ and
+   the functions log2, log10, ln, sqrt, abs, min, max, floor, ceil, round, exp
+   are available; nothing else is. Set "plot" to chart the outputs as one
+   variable sweeps its range — use it when the point is how the answer *grows*.
+
+7. Where the transcript contains back-and-forth Q&A between instructor and
    students, extract these as discrete question/answer pairs, cleaned of filler,
    rather than folding them into prose.
 
-7. Correct obvious transcription errors when the intended meaning is clear. This
+8. Correct obvious transcription errors when the intended meaning is clear. This
    means fixing the words, not completing the thought.
 
-8. Remove filler words and unnecessary repetition.
+9. Remove filler words and unnecessary repetition.
 
-9. Preserve the technical terms, definitions, examples, formulas and facts the
+10. Preserve the technical terms, definitions, examples, formulas and facts the
    instructor gave, in their own terminology.
 
 For flowchart diagrams, use this exact edge-labeling syntax for branches:
@@ -111,6 +126,13 @@ Return ONLY valid JSON in exactly this format:
       ],
       "formulas": ["string", ...],
       "diagram": {"type": "flowchart|mindmap|none", "mermaid_code": "string or null"},
+      "interactive": {
+        "title": "string — what the student is moving",
+        "caption": "string — one sentence, optional",
+        "variables": [{"name": "n", "label": "Text length", "min": 1, "max": 100, "step": 1, "value": 20, "unit": "characters"}],
+        "outputs": [{"label": "Naive comparisons", "expression": "n * m", "unit": "comparisons"}],
+        "plot": {"against": "n"}
+      },
       "instructor_emphasis": ["string", ...],
       "common_misconceptions": ["string", ...]
     }

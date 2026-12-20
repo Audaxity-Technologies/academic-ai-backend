@@ -1,4 +1,5 @@
 
+from app.ai.notes.interactive import sanitise_sections
 import json
 
 from app.ai.llm.llm_client import llm_client
@@ -203,5 +204,9 @@ def merge_notes(chunk_notes: list[dict]) -> dict:
 
     if not isinstance(result["sections"], list) or not result["sections"]:
         raise ValueError("Merged notes contain no sections.")
+
+    # The merge model rewrites sections, so an explorer that survived generation
+    # is checked again on the way out of it.
+    sanitise_sections(result["sections"])
 
     return result

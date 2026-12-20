@@ -6,6 +6,9 @@ and corrected without wading through database code. `formulas` are typeset as La
 words in them need `\\text{}`.
 """
 
+from app.ai.notes.interactive import sanitise
+
+
 # (unit, [(topic, description, sessions in the plan)])
 SYLLABUS = [
     ("Foundations of Algorithm Analysis", [
@@ -53,7 +56,7 @@ def _example(description, illustration):
 
 
 def _section(heading, explanation, *, definitions=(), examples=(), formulas=(),
-             emphasis=(), misconceptions=(), diagram=None):
+             emphasis=(), misconceptions=(), diagram=None, interactive=None):
     return {
         "heading": heading, "explanation": explanation,
         "definitions": [_definition(*item) for item in definitions],
@@ -62,6 +65,9 @@ def _section(heading, explanation, *, definitions=(), examples=(), formulas=(),
         "common_misconceptions": list(misconceptions),
         "diagram": ({"type": "flowchart", "mermaid_code": diagram}
                     if diagram else None),
+        # Checked by the same gate a generated figure passes, so the sample
+        # cannot show a student something the real pipeline would refuse.
+        "interactive": sanitise(interactive) if interactive else None,
     }
 
 
@@ -110,7 +116,23 @@ CLASSES = [
                                "At n = 1000 the terms are 3,000,000, 10,000 and 50. The "
                                "first is over 99% of the total, so the function is "
                                "Θ(n²).")],
-                    emphasis=["Compare growth, not seconds."]),
+                    emphasis=["Compare growth, not seconds."],
+                    interactive={
+                        "title": "Move n and watch which term decides",
+                        "caption": "The instructor's own example: 3n\u00b2 + 10n + 50. "
+                                   "Drag the input size and see when the squared term "
+                                   "takes over.",
+                        "variables": [
+                            {"name": "n", "label": "Input size n", "min": 1,
+                             "max": 1000, "step": 1, "value": 20},
+                        ],
+                        "outputs": [
+                            {"label": "3n\u00b2", "expression": "3 * n ^ 2"},
+                            {"label": "10n", "expression": "10 * n"},
+                            {"label": "50", "expression": "50"},
+                        ],
+                        "plot": {"against": "n"},
+                    }),
                 _section(
                     "The three bounds",
                     "O gives an upper bound, Ω a lower bound, and Θ a tight bound that "
@@ -126,7 +148,22 @@ CLASSES = [
                     ],
                     formulas=[r"1 < \log n < n < n\log n < n^2 < 2^n < n!"],
                     misconceptions=["Big O does not mean worst case. Worst case chooses "
-                                    "the input; big O bounds a function."]),
+                                    "the input; big O bounds a function."],
+                    interactive={
+                        "title": "The ordering, as numbers",
+                        "caption": "The growth rates the instructor listed, side by "
+                                   "side at the same n.",
+                        "variables": [
+                            {"name": "n", "label": "Input size n", "min": 2,
+                             "max": 30, "step": 1, "value": 10},
+                        ],
+                        "outputs": [
+                            {"label": "log\u2082 n", "expression": "log2(n)"},
+                            {"label": "n log\u2082 n", "expression": "n * log2(n)"},
+                            {"label": "n\u00b2", "expression": "n ^ 2"},
+                            {"label": "2\u207f", "expression": "2 ^ n"},
+                        ],
+                    }),
             ],
             [("Is 5n + 20 in O(n²)?",
               "Yes. It is a true upper bound, though not a tight one. The tight "
