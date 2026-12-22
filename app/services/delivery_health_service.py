@@ -128,9 +128,24 @@ def term_elapsed(start: date | None, end: date | None, today: date) -> float | N
 
 def assess(*, lectures: int, published: int, last_lecture: date | None,
            lecture_dates: list[date], coverage: float | None,
-           elapsed: float | None, has_syllabus: bool, today: date) -> list[Flag]:
+           elapsed: float | None, has_syllabus: bool, today: date,
+           term_start: date | None = None) -> list[Flag]:
     """Every reason this course needs attention. Empty means it does not."""
     flags: list[Flag] = []
+
+    if not lectures and elapsed == 0.0:
+        # The term has not begun, so an empty course is exactly what it should be.
+        # Flagging it put a course nobody could have taught yet at the top of the
+        # administrator's page, above courses with real problems — and a dashboard
+        # that cries wolf in its first line teaches people to stop reading it.
+        when = (f"on {term_start:%d %B %Y}".replace(" 0", " ")
+                if term_start and term_start > today else "today")
+        return [Flag(
+            "not_started", "unknown",
+            "Term has not started",
+            f"The term for this course starts {when}. Nothing is expected to be "
+            "recorded before then.",
+        )]
 
     if not lectures:
         flags.append(Flag(
@@ -235,6 +250,7 @@ def course_health(*, course: dict, today: date) -> dict:
         elapsed=elapsed,
         has_syllabus=bool(course.get("has_syllabus")),
         today=today,
+        term_start=course.get("term_start"),
     )
     lectures = int(course.get("lectures") or 0)
     published = int(course.get("published") or 0)

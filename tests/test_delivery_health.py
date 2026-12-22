@@ -228,6 +228,44 @@ def test_a_course_with_no_lectures_says_only_that():
     assert "may be a course that has not started" in flags[0].detail
 
 
+def test_a_course_whose_term_has_not_begun_is_not_a_problem():
+    # It used to be "Needs attention" and headed the administrator's overview,
+    # above courses with real trouble, though nothing could have been taught yet.
+    start = TODAY + timedelta(days=14)
+    flags = assess(lectures=0, published=0, last_lecture=None, lecture_dates=[],
+                   coverage=0.0, elapsed=term_elapsed(start, start + timedelta(days=90),
+                                                      TODAY),
+                   has_syllabus=True, today=TODAY, term_start=start)
+    assert [flag.code for flag in flags] == ["not_started"]
+    assert worst(flags) not in ("attention", "watch")
+    assert "2 December 2026" in flags[0].detail
+
+
+def test_a_course_whose_term_starts_today_is_not_yet_late():
+    flags = assess(lectures=0, published=0, last_lecture=None, lecture_dates=[],
+                   coverage=0.0, elapsed=0.0, has_syllabus=True, today=TODAY,
+                   term_start=TODAY)
+    assert [flag.code for flag in flags] == ["not_started"]
+    assert "starts today" in flags[0].detail
+
+
+def test_an_empty_course_once_the_term_is_running_still_needs_attention():
+    flags = assess(lectures=0, published=0, last_lecture=None, lecture_dates=[],
+                   coverage=0.0, elapsed=0.1, has_syllabus=True, today=TODAY,
+                   term_start=TODAY - timedelta(days=9))
+    assert [flag.code for flag in flags] == ["no_lectures"]
+    assert worst(flags) == "attention"
+
+
+def test_a_course_not_yet_started_is_not_counted_as_needing_attention():
+    upcoming = course(lectures=0, published=0, lecture_dates=[], coverage=0.0,
+                      term_start=TODAY + timedelta(days=3),
+                      term_end=TODAY + timedelta(days=93))
+    board = build_dashboard([upcoming], today=TODAY)
+    assert board["totals"]["needs_attention"] == 0
+    assert board["needs_attention"] == []
+
+
 # --- Ranking is by attention needed, and is stable -----------------------------------
 
 def test_the_worst_courses_come_first():
