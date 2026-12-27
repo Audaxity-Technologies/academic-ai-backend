@@ -53,18 +53,43 @@ def _load_model() -> SentenceTransformer:
     return SentenceTransformer(MODEL_NAME)
 
 
-def embeddings_available() -> bool:
-    """Whether this process could make an embedding, without loading the model.
-
-    An import check only: it answers in microseconds and says nothing about whether
-    the weights are downloaded, which is what `warm_embedding_model` is for.
-    """
+def local_available() -> bool:
+    """Whether the local model could be loaded here: an import check only."""
     from importlib.util import find_spec
 
     try:
         return find_spec("sentence_transformers") is not None
     except (ImportError, ValueError):
         return False
+
+
+def provider() -> str:
+    """Who makes embeddings on this host: "local", "cloudflare" or "none".
+
+    EMBEDDING_PROVIDER picks one outright. "auto" keeps the local model wherever it
+    is installed, and uses Cloudflare (same model, same vectors) on a host without it
+    when its credentials are set.
+    """
+    from app.core.config import settings
+    from app.rag import cloud_embeddings
+
+    chosen = settings.EMBEDDING_PROVIDER
+    if chosen == "local":
+        return "local" if local_available() else "none"
+    if chosen == "cloudflare":
+        return "cloudflare" if cloud_embeddings.available() else "none"
+    if local_available():
+        return "local"
+    return "cloudflare" if cloud_embeddings.available() else "none"
+
+
+def embeddings_available() -> bool:
+    """Whether this process could make an embedding, without loading anything.
+
+    It answers in microseconds and says nothing about whether the local weights are
+    downloaded, which is what `warm_embedding_model` is for.
+    """
+    return provider() != "none"
 
 
 def get_embedding_model() -> SentenceTransformer:
@@ -86,6 +111,8 @@ def warm_embedding_model() -> bool:
     boot should still start and serve every route that needs no embeddings, and the
     first request that does need them will try again and report a real error.
     """
+    if provider() != "local":
+        return provider() == "cloudflare"
     try:
         get_embedding_model()
         logger.info("Embedding model %s is loaded and ready", MODEL_NAME)
@@ -102,6 +129,14 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
 
+    chosen = provider()
+    if chosen == "none":
+        raise EmbeddingsUnavailable(UNAVAILABLE_MESSAGE)
+    if chosen == "cloudflare":
+        from app.rag import cloud_embeddings
+
+        return cloud_embeddings.embed(list(texts))
+
     model = get_embedding_model()
 
     embeddings = model.encode(
@@ -114,13 +149,21 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     return embeddings.tolist()
 
 
-def embed_query(query: str) -> list[float]:
-    model = get_embedding_model()
+QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 
-    query_text = (
-        "Represent this sentence for searching relevant passages: "
-        + query
-    )
+
+def embed_query(query: str) -> list[float]:
+    query_text = QUERY_INSTRUCTION + query
+
+    chosen = provider()
+    if chosen == "none":
+        raise EmbeddingsUnavailable(UNAVAILABLE_MESSAGE)
+    if chosen == "cloudflare":
+        from app.rag import cloud_embeddings
+
+        return cloud_embeddings.embed([query_text])[0]
+
+    model = get_embedding_model()
 
     embedding = model.encode(
         query_text,

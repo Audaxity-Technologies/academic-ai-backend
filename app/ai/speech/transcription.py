@@ -41,7 +41,38 @@ def topic_hint(topics: list[str] | None) -> str | None:
     return hint + "."
 
 
+def local_available() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("faster_whisper") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def provider() -> str:
+    """Who transcribes lectures on this host: "local" or "groq".
+
+    TRANSCRIPTION_PROVIDER picks one outright. "auto" keeps the original behaviour
+    wherever faster-whisper is installed, and uses Groq on a host without it.
+    """
+    from app.core.config import settings
+
+    chosen = settings.TRANSCRIPTION_PROVIDER
+    if chosen == "auto":
+        return "local" if local_available() else "groq"
+    return chosen
+
+
 def transcribe_audio(file_path: str, topic_hints: list[str] | None = None) -> dict:
+    if provider() == "groq":
+        from app.ai.speech import cloud_transcription
+
+        return cloud_transcription.transcribe_audio(file_path, topic_hints)
+    return transcribe_audio_locally(file_path, topic_hints)
+
+
+def transcribe_audio_locally(file_path: str, topic_hints: list[str] | None = None) -> dict:
     options = {"beam_size": 5}
     hint = topic_hint(topic_hints)
     if hint:

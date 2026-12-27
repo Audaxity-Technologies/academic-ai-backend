@@ -46,7 +46,17 @@ RESULT_TTL_SECONDS = 24 * 60 * 60
 
 
 def lecture_queue():
-    """The RQ queue, or None when this deployment runs work in-process."""
+    """The RQ queue, or None when this deployment runs work in-process.
+
+    LECTURE_JOBS=in_process keeps the work here even when Redis is configured for
+    the shared limits: the hosted setup whose heavy steps are cloud calls, and which
+    has no worker reading the queue. Queuing there would leave lectures waiting for
+    a machine that does not exist.
+    """
+    from app.core.config import settings
+
+    if settings.LECTURE_JOBS == "in_process":
+        return None
     client = shared_state.redis_client()
     if client is None:
         return None

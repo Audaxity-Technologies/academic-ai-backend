@@ -77,6 +77,28 @@ class Settings(BaseSettings):
     # configuration that scales past one process.
     REDIS_URL: str = ""
 
+    # Where a lecture's notes are made. "auto" queues it when REDIS_URL is set and
+    # makes it inside the API otherwise. "in_process" makes it inside the API even
+    # when Redis is configured: the hosted setup that keeps Redis for shared limits
+    # but has no worker reading the queue, because the heavy steps are cloud calls.
+    LECTURE_JOBS: str = Field(default="auto", pattern="^(auto|queue|in_process)$")
+
+    # Who turns a lecture recording into text, and who makes embeddings.
+    #
+    # "local" is the original path: faster-whisper and BGE on this machine, from the
+    # "ai" dependency group. "groq" and "cloudflare" are hosted models, so a small
+    # host that cannot hold the models can still do the work. "auto" uses the local
+    # model when it is installed and the hosted one otherwise.
+    #
+    # Cloudflare serves the same BAAI/bge-small-en-v1.5 the local path loads, asked
+    # for the same CLS pooling and normalised the same way, so vectors from either
+    # are comparable and nothing stored has to be embedded again.
+    TRANSCRIPTION_PROVIDER: str = Field(default="auto", pattern="^(auto|local|groq)$")
+    GROQ_LECTURE_STT_MODEL: str = "whisper-large-v3"
+    EMBEDDING_PROVIDER: str = Field(default="auto", pattern="^(auto|local|cloudflare)$")
+    CLOUDFLARE_ACCOUNT_ID: str = ""
+    CLOUDFLARE_AI_TOKEN: str = ""
+
     # The connection pool, stated rather than defaulted. SQLAlchemy's default of
     # 5 + 10 overflow is per process, so four API workers and a worker process
     # would reach 75 connections against PostgreSQL's usual max of 100.

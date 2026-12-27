@@ -54,6 +54,13 @@ dependencies = [
     # (app/services/storage.py). Needed by both the API, which signs the
     # links, and the worker, which reads and writes the objects.
     "upstash-blob>=0.2,<1",
+    # Hosted lecture transcription (app/ai/speech/cloud_transcription.py): PyAV
+    # decodes any recording and re-encodes it as small mono pieces under Groq's
+    # upload limit. Its wheels carry their own FFmpeg, so the host needs none.
+    "av>=12",
+    # Hosted embeddings (app/rag/cloud_embeddings.py). Already present through the
+    # AI SDKs; named here because this code calls it directly.
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]

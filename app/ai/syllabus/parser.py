@@ -60,7 +60,10 @@ class SyllabusParser:
         if kind == "txt":
             pages = [path.read_text(encoding="utf-8-sig")]
         elif kind == "docx":
-            pages = [self._docling(path).export_to_markdown()]
+            if docling_installed():
+                pages = [self._docling(path).export_to_markdown()]
+            else:
+                pages = [docx_text(path)]
             warnings.append("Word documents have no fixed physical page references.")
         else:
             with self.open_pdf(path) as pdf:
@@ -68,6 +71,11 @@ class SyllabusParser:
                 if native_pdf:
                     pages = [page.get_text(sort=True) for page in pdf]
                     warnings.append("Used native PDF text extraction. Review table layout and reading order.")
+                elif not docling_installed():
+                    # A host without the "ai" group, by design: PyMuPDF's own reader,
+                    # with its table finder, is the method here rather than a fallback.
+                    pages = [self._fallback(page) for page in pdf]
+                    warnings.append("Read with the built-in PDF reader. Check tables and reading order.")
                 else:
                     try:
                         document = self._docling(path)
@@ -152,6 +160,60 @@ class SyllabusParser:
             text += "\n" + "\n".join(table.to_markdown() for table in tables)
         return text
 
+
+
+def docling_installed() -> bool:
+    from importlib.util import find_spec
+
+    try:
+        return find_spec("docling") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def docx_text(path) -> str:
+    """The text of a Word document, without Docling: paragraphs and table rows.
+
+    Reads word/document.xml directly. Headings become Markdown headings and table
+    rows become pipe-separated lines, which is the structure the syllabus extractor
+    relies on; styling, images and footnotes are dropped.
+    """
+    from xml.etree import ElementTree
+
+    with ZipFile(path) as archive:
+        root = ElementTree.fromstring(archive.read("word/document.xml"))
+    body = root.find(f"{WORD_NS}body")
+    if body is None:
+        return ""
+
+    def text_of(element) -> str:
+        parts = []
+        for node in element.iter():
+            if node.tag == f"{WORD_NS}t" and node.text:
+                parts.append(node.text)
+            elif node.tag == f"{WORD_NS}tab":
+                parts.append(" ")
+        return "".join(parts).strip()
+
+    lines = []
+    for block in body:
+        if block.tag == f"{WORD_NS}p":
+            text = text_of(block)
+            if not text:
+                continue
+            style = block.find(f"{WORD_NS}pPr/{WORD_NS}pStyle")
+            name = (style.get(f"{WORD_NS}val") or "") if style is not None else ""
+            level = name[-1] if name.lower().startswith("heading") and name[-1:].isdigit() else ""
+            lines.append(("#" * int(level) + " " + text) if level else text)
+        elif block.tag == f"{WORD_NS}tbl":
+            for row in block.iter(f"{WORD_NS}tr"):
+                cells = [text_of(cell) for cell in row.iter(f"{WORD_NS}tc")]
+                if any(cells):
+                    lines.append("| " + " | ".join(cells) + " |")
+    return "\n\n".join(lines)
 
 
 @lru_cache(maxsize=1)

@@ -1,9 +1,18 @@
 # Minutes by Audaxity — demo deployment on Render's free tier.
 #
-# Two services, in two repositories. The third process, the AI worker, is not here on
-# purpose: it runs on a laptop with the models installed, reads the same queue and
-# writes to the same bucket, and nothing on this file's free tier could hold it. See
-# LOCAL_WORKER_GUIDE.md.
+# Two services, in two repositories, and no AI worker. The models a worker would load
+# (faster-whisper, BGE, Docling: 3.4 GB) do not fit a free instance, so on this
+# deployment the API does that work itself through hosted models instead:
+#
+#   lecture audio  -> Groq, whisper-large-v3        (TRANSCRIPTION_PROVIDER=groq)
+#   embeddings     -> Cloudflare Workers AI, the same BAAI/bge-small-en-v1.5, so
+#                     vectors already stored stay valid  (EMBEDDING_PROVIDER=cloudflare)
+#   syllabus files -> PyMuPDF and a built-in Word reader, no Docling
+#   lecture jobs   -> run inside the API, not queued    (LECTURE_JOBS=in_process)
+#
+# The local worker still works: set those three back to auto/queue and run
+# scripts/worker.py as LOCAL_WORKER_GUIDE.md describes. The git tag
+# local-worker-baseline marks the code from before this path existed.
 #
 # What is deliberately not in this file: every secret. Values marked `sync: false` are
 # typed into Render once, by a person, and live only there. A password that passes
@@ -72,14 +81,27 @@ services:
       - key: UPSTASH_BLOB_TOKEN
         sync: false
 
-      # The queue the laptop worker reads. Without it the API still serves; lectures
-      # simply stay queued instead of being picked up.
+      # Shared sign-in limits and AI allowances. Optional on one instance; it is no
+      # longer a lecture queue here, because LECTURE_JOBS keeps that work in-process.
       - key: REDIS_URL
         sync: false
 
-      # No embedding model is installed here, so the start-up warm-up would only log
-      # a failure. Search falls back to keyword matching; see DEPLOYMENT.md,
-      # "Running the API without the models".
+      # The hosted AI path described at the top of this file.
+      - key: LECTURE_JOBS
+        value: in_process
+      - key: TRANSCRIPTION_PROVIDER
+        value: groq
+      - key: EMBEDDING_PROVIDER
+        value: cloudflare
+      # A Cloudflare API token limited to "Workers AI: Read" on one account — the
+      # only permission the embedding call needs. Nothing else in Cloudflare can be
+      # touched with it, so it is the one Cloudflare credential this service holds.
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_AI_TOKEN
+        sync: false
+
+      # No local embedding model is installed here, so there is nothing to warm.
       - key: AUDAXITY_SKIP_MODEL_WARMUP
         value: "1"
 
@@ -92,8 +114,8 @@ services:
       - key: FORWARDED_ALLOW_IPS
         value: "*"
 
-      # The tutor and note generation. Absent, those features report themselves
-      # unavailable rather than failing oddly.
+      # The tutor, note generation and, through Groq, lecture transcription. Absent,
+      # those features report themselves unavailable rather than failing oddly.
       - key: GROQ_API_KEY
         sync: false
       - key: GEMINI_API_KEY

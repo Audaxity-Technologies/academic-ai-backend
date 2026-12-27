@@ -177,6 +177,9 @@ installed. What changes is what happens when a request genuinely needs an embedd
 | Uploading a question paper | Succeeds. The questions are extracted and saved; the syllabus matching is skipped with a warning on the paper. |
 | Transcribing a lecture | Done by the worker, which has the models. Unaffected. |
 
+None of this applies once the hosted providers below are configured: then embeddings
+come from Cloudflare and every row above works normally.
+
 The embedding model is never substituted. Stored vectors are 384-dimensional BGE, and
 a vector from a different model would be quietly meaningless against them, so the only
 answers on offer are the real model or an honest refusal.
@@ -184,6 +187,38 @@ answers on offer are the real model or an honest refusal.
 `AUDAXITY_SKIP_MODEL_WARMUP=1` belongs on any API process that does not install the
 models: without it the start-up warm-up thread tries to load one that is not there,
 logs the failure and gives up, which is harmless but misleading in the logs.
+
+## Running the AI on hosted models (no worker)
+
+The free Render deployment (`render.yaml`) runs without any machine holding the
+models. Three settings move the heavy steps to hosted services, and the API does them
+itself instead of queueing them:
+
+| Setting | Value on Render | What it does |
+|---|---|---|
+| `TRANSCRIPTION_PROVIDER` | `groq` | Lecture audio goes to Groq's `whisper-large-v3` (`GROQ_LECTURE_STT_MODEL`). The recording is decoded with PyAV, cut at pauses into pieces of about eight minutes (15 MB each, under the free tier's 25 MB limit) and sent as 16 kHz mono WAV. Timestamps are measured from the start of the recording, as before. |
+| `EMBEDDING_PROVIDER` | `cloudflare` | Embeddings come from Cloudflare Workers AI, running the same `BAAI/bge-small-en-v1.5` with CLS pooling. Measured against the local model: equal to four decimal places, so stored vectors stay valid and nothing is re-embedded. Needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AI_TOKEN` (an API token with only "Workers AI: Read"). |
+| `LECTURE_JOBS` | `in_process` | Lectures are made inside the API even though `REDIS_URL` is set for shared limits. Without it they would wait in a queue no worker reads. |
+
+Syllabus files need no setting: on a host without Docling, PDFs are read with
+PyMuPDF's text and table reader and Word files with a built-in reader. Scanned PDFs
+still need OCR, which this host does not have.
+
+All three default to `auto`, which keeps the local models wherever they are installed,
+so a laptop with the `ai` group behaves exactly as before. To go back to the worker on
+Render, set them to `auto`, `auto`, `queue` and run `scripts/worker.py`. The tag
+`local-worker-baseline` marks the code from before this path existed.
+
+What this costs:
+
+- **Classroom audio leaves your infrastructure.** Recordings go to Groq and note text
+  to Cloudflare. The consent notice and the institution's data agreement must say so.
+- **Free quotas.** Groq limits audio per day and Cloudflare allows 10,000 "neurons" a
+  day. When Cloudflare runs out, search and the tutor fall back to keywords and
+  confirming a syllabus asks to try again; when Groq runs out, the lecture fails with
+  an "AI unavailable" message and can be resubmitted.
+- **A restart mid-lecture** loses that run; the lecture is marked interrupted and can
+  be resubmitted, as with any in-process job.
 
 ## Known limits (before scaling past one server)
 
