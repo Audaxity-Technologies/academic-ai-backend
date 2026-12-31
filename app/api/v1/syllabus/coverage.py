@@ -19,6 +19,7 @@ from app.services.syllabus_alignment_service import (
     active_version, queue_course_realignment, run_lecture_alignment,
 )
 from app.services.syllabus_coverage_service import checked_version, course_progress, lecture_progress
+from app.core.ai_allowance import spend_ai_allowance
 
 router = APIRouter(tags=["Syllabus coverage"])
 
@@ -46,7 +47,7 @@ def remaining(course_id: UUID, version_id: UUID | None = None, legacy: bool = Fa
     return topics[offset:offset + limit if limit is not None else None]
 
 
-@router.post("/courses/{course_id}/syllabus/realign", status_code=202,
+@router.post("/courses/{course_id}/syllabus/realign", dependencies=[Depends(spend_ai_allowance)], status_code=202,
              response_model=RealignmentQueued)
 def realign(course_id: UUID, tasks: BackgroundTasks,
             db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -77,7 +78,7 @@ def summary(lecture_id: UUID, version_id: UUID | None = None, legacy: bool = Fal
     return lecture_progress(db, note.lecture, version_id, legacy)
 
 
-@router.post("/lectures/{lecture_id}/syllabus-mapping/retry", status_code=202,
+@router.post("/lectures/{lecture_id}/syllabus-mapping/retry", dependencies=[Depends(spend_ai_allowance)], status_code=202,
              response_model=AlignmentQueued)
 def retry(lecture_id: UUID, tasks: BackgroundTasks,
           db: Session = Depends(get_db), user: User = Depends(get_current_user)):

@@ -261,9 +261,11 @@ class BlobStorage(Storage):
             self._bucket = Bucket.from_env()
 
     def put(self, key: str, data: bytes | Path, *, content_type: str | None = None) -> str:
-        body = data.read_bytes() if isinstance(data, Path) else data
+        # A Path goes to the client as a Path, which streams it in 64 KiB chunks.
+        # Reading it first held a whole recording (up to 250 MB) in memory, which
+        # on a 512 MB instance is the difference between an upload and a crash.
         try:
-            self._bucket.put(key, body, content_type=content_type)
+            self._bucket.put(key, data, content_type=content_type)
         except Exception as error:
             raise StorageError(f"Could not store {key!r}") from error
         return key

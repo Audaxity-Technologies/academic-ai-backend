@@ -221,10 +221,18 @@ def _notes_from_transcript(db: Session, lecture: Lecture) -> None:
     session_dir = Path(lecture.debug_path) if lecture.debug_path else DEBUG_DIR / str(lecture.id)
     session_dir.mkdir(parents=True, exist_ok=True)
 
-    chunks = chunk_transcript(transcript.content)
+    content = transcript.content
+    # Give the connection back before the model call. A session keeps its pooled
+    # connection from the first query until commit, and this call takes minutes:
+    # on a five-connection pool, two lectures and a tutor question held every
+    # connection and the rest of the site queued behind them (2026-12 audit).
+    # Nothing is pending here; the session reconnects for the writes below.
+    db.commit()
+
+    chunks = chunk_transcript(content)
     (session_dir / "02_chunks.json").write_text(
         json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
-    notes = generate_notes_from_transcript(transcript.content, chunks)
+    notes = generate_notes_from_transcript(content, chunks)
     (session_dir / "04_final_notes.json").write_text(
         json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -275,9 +283,13 @@ def _notes_from_audio(db: Session, lecture: Lecture) -> None:
     # backend this is the file itself; on an object store it is streamed to a
     # temporary file that is removed as soon as the pipeline is done with it.
     suffix = Path(lecture.source_path or "").suffix or ".webm"
-    with file_for_processing(lecture.source_path, suffix=suffix) as audio:
-        result = process_lecture(str(audio),
-                                 topic_hints=planned_topic_titles(db, lecture))
+    source_path = lecture.source_path
+    hints = planned_topic_titles(db, lecture)
+    # Transcription and note writing take minutes; hold no pooled connection
+    # through them (see _notes_from_transcript).
+    db.commit()
+    with file_for_processing(source_path, suffix=suffix) as audio:
+        result = process_lecture(str(audio), topic_hints=hints)
     service = LectureService(db)
     service.save_transcript(
         lecture=lecture,

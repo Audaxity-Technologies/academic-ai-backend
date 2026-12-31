@@ -1,3 +1,4 @@
+import os
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -58,11 +59,19 @@ async def lifespan(_: FastAPI):
     yield
 
 
+# The interactive API docs list every route and schema. Useful on a laptop; on a
+# public deployment they are a map for whoever is probing it, so they are off
+# unless PUBLIC_API_DOCS=1 (2026-12 security audit).
+_docs = os.getenv("PUBLIC_API_DOCS", "1" if not os.getenv("RENDER") else "0") == "1"
+
 app = FastAPI(
     title="Academic AI API",
     description="Backend API for the Academic AI platform",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
 )
 
 app.include_router(api_router)

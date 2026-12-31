@@ -21,7 +21,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.models.institution import (
-    MEMBERSHIP_ACTIVE, MEMBERSHIP_SUSPENDED, ROLE_ADMINISTRATOR, ROLE_MEMBER,
+    MEMBERSHIP_ACTIVE, ROLE_ADMINISTRATOR, ROLE_MEMBER,
     ROLE_OWNER,
 )
 from app.models.institution_invitation import (
@@ -145,12 +145,17 @@ def test_accepting_creates_the_membership():
 
 
 def test_accepting_when_already_a_member_answers_rather_than_refusing():
-    """The outcome they asked for is already true, so say yes and move on."""
+    """The outcome they asked for is already true, so say yes and move on.
+
+    A *suspended* member is a different case since the 2026-12 audit: only an
+    invitation sent after the suspension brings them back
+    (tests/test_audit_2026_12.py).
+    """
     user = _user()
     invitation = _pending(user.email)
     already = SimpleNamespace(id=uuid4(), institution_id=invitation.institution_id,
                               user_id=user.id, role=ROLE_MEMBER,
-                              status=MEMBERSHIP_SUSPENDED)
+                              status=MEMBERSHIP_ACTIVE)
     db = _db(invitation, already)
 
     membership = InstitutionInvitationService(db).accept(invitation.id, user)

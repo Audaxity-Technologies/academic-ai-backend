@@ -21,6 +21,7 @@ from app.schemas.syllabus_document import (
 from app.services.course_service import CourseService
 from app.services.stored_files import received_upload
 from app.services.syllabus_document_service import DocumentConflict, SyllabusDocumentService
+from app.core.ai_allowance import spend_ai_allowance
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/syllabus", tags=["Syllabus"])
@@ -110,7 +111,7 @@ def preview_data(document):
             "total_topics": report["topics"] + report["subtopics"]}
 
 
-@router.post("/{document_id}/parse", response_model=ParsedSyllabusResponse)
+@router.post("/{document_id}/parse", dependencies=[Depends(spend_ai_allowance)], response_model=ParsedSyllabusResponse)
 def parse(document_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     document = get_document(db, user, document_id, write=True)
     try:
@@ -126,7 +127,7 @@ def parse(document_id: UUID, db: Session = Depends(get_db), user: User = Depends
     return preview_data(document)
 
 
-@router.post("/{document_id}/split-again", response_model=SyllabusDocumentResponse,
+@router.post("/{document_id}/split-again", dependencies=[Depends(spend_ai_allowance)], response_model=SyllabusDocumentResponse,
              status_code=201)
 def split_again(document_id: UUID, db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):

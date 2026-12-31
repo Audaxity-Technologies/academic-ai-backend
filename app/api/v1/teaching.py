@@ -60,6 +60,7 @@ from app.services.teaching_dashboard_service import (
 )
 from app.services.syllabus_alignment_service import active_version
 from app.services.teaching_plan_service import PlanConflict, TeachingPlanService
+from app.core.ai_allowance import spend_ai_allowance
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +208,7 @@ def plannable_topics(course_id: UUID, db: Session = Depends(get_db),
     }
 
 
-@router.post("/courses/{course_id}/plan/propose", response_model=TeachingPlanResponse,
+@router.post("/courses/{course_id}/plan/propose", dependencies=[Depends(spend_ai_allowance)], response_model=TeachingPlanResponse,
              status_code=status.HTTP_201_CREATED)
 def propose(course_id: UUID, request: ProposePlanRequest,
             db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -433,7 +434,7 @@ def get_material(planned_class_id: UUID, kind: str, db: Session = Depends(get_db
     }
 
 
-@router.post("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(require_feature("class_materials"))],
+@router.post("/classes/{planned_class_id}/materials/{kind}", dependencies=[Depends(spend_ai_allowance), Depends(require_feature("class_materials"))],
              status_code=status.HTTP_202_ACCEPTED)
 def generate(planned_class_id: UUID, kind: str, tasks: BackgroundTasks,
              db: Session = Depends(get_db), user: User = Depends(get_current_user)):

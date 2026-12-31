@@ -1,3 +1,4 @@
+from app.core.client_address import client_address
 import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -47,7 +48,7 @@ def login(
     http_request: Request,
     db: Session = Depends(get_db),
 ):
-    address = http_request.client.host if http_request.client else None
+    address = client_address(http_request)
     return AuthService(db).login(request, client_address=address)
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -87,7 +88,7 @@ def request_password_reset(body: PasswordResetRequest, http_request: Request,
     the response, so neither the wording nor the timing says which addresses
     have accounts. 503 when this server has no email set up.
     """
-    address = http_request.client.host if http_request.client else None
+    address = client_address(http_request)
     user_id = password_reset.accept_request(db, body.email, address)
     if user_id is not None:
         background_tasks.add_task(password_reset.send_reset_email, user_id,

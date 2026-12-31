@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.ai_allowance import SlidingWindow
@@ -133,7 +133,7 @@ def accept_request(db: Session, email: str, client_address: str | None) -> uuid.
                 headers={"Retry-After": str(wait)})
     if email_window.take(email.strip().lower()):
         return None
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
     if user is None or not user.is_active:
         return None
     return user.id
@@ -150,7 +150,7 @@ def admin_reset_link(db: Session, institution_id: uuid.UUID, admin: User,
     administrator of one institution could take over the account of someone
     who runs another.
     """
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
     membership = None
     if user is not None:
         membership = db.scalar(select(InstitutionMembership).where(

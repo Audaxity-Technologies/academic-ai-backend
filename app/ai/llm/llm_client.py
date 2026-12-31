@@ -211,6 +211,15 @@ class LLMClient:
         where a weak answer is worse than a clear "try again later".
         """
         chain = [provider] if provider else [self.primary_provider] + self.fallback_providers
+        # A host with no local model server (the hosted deployment) sets
+        # LLM_LOCAL_FALLBACK=0: trying localhost:11434 there only added seconds of
+        # retries to every failure before the honest error (2026-12 audit).
+        if os.getenv("LLM_LOCAL_FALLBACK", "1") == "0":
+            local_fallback = False
+        # No call waits forever. Without a ceiling a stalled provider held a thread,
+        # a database connection and the submission claim with it.
+        if request_timeout is None:
+            request_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT", "180"))
         if not local_fallback and provider is None:
             chain = [name for name in chain if name != "ollama"]
         for waited in range(rate_limit_waits + 1):

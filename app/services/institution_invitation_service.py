@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.models.institution import (
     MEMBERSHIP_ACTIVE,
+    MEMBERSHIP_SUSPENDED,
     ROLE_ADMINISTRATOR,
     ROLE_OWNER,
     Institution,
@@ -141,6 +142,17 @@ class InstitutionInvitationService:
             # Already in, perhaps added before invitations existed. Answer the
             # invitation rather than refusing: the outcome they asked for is
             # already true.
+            # A suspension outranks any invitation sent before it: otherwise a
+            # member suspended while an older invitation was still open could let
+            # themselves back in. An invitation sent after the suspension is the
+            # administrator deciding to have them back.
+            if existing.status == MEMBERSHIP_SUSPENDED and not (
+                    existing.updated_at and invitation.created_at
+                    and invitation.created_at > existing.updated_at):
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "Your membership of this institution is suspended. Ask an "
+                    "administrator to invite you again.")
             invitation.status = INVITE_ACCEPTED
             invitation.responded_at = datetime.now(UTC)
             invitation.responded_by_id = user.id

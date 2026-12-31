@@ -35,6 +35,7 @@ from app.core.constants import UserRole, NoteStatus
 from app.models.lecture import Lecture
 from app.models.note import Note
 from app.models.teaching_plan import PlannedClass, TeachingPlan
+from app.core.ai_allowance import spend_ai_allowance
 
 
 router = APIRouter(
@@ -92,7 +93,7 @@ class TranscriptRequest(BaseModel):
     planned_class_id: UUID | None = None
 
 
-@router.post("/upload", status_code=202)
+@router.post("/upload", dependencies=[Depends(spend_ai_allowance)], status_code=202)
 def upload_lecture(
     background_tasks: BackgroundTasks,
     course_id: UUID = Form(...),
@@ -160,7 +161,7 @@ def upload_lecture(
     return _queued(lecture, linked_class)
 
 
-@router.post("/transcript", status_code=202)
+@router.post("/transcript", dependencies=[Depends(spend_ai_allowance)], status_code=202)
 def process_transcript(
     request: TranscriptRequest,
     background_tasks: BackgroundTasks,
@@ -248,7 +249,7 @@ TRANSCRIPT_GONE = (
 )
 
 
-@router.post("/{lecture_id}/retry", status_code=202)
+@router.post("/{lecture_id}/retry", dependencies=[Depends(spend_ai_allowance)], status_code=202)
 def retry_lecture(
     lecture_id: UUID,
     background_tasks: BackgroundTasks,
@@ -298,7 +299,7 @@ ALREADY_APPROVED = (
 )
 
 
-@router.post("/{lecture_id}/notes/regenerate", status_code=202)
+@router.post("/{lecture_id}/notes/regenerate", dependencies=[Depends(spend_ai_allowance)], status_code=202)
 def regenerate_notes(
     lecture_id: UUID,
     background_tasks: BackgroundTasks,

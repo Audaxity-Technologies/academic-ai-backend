@@ -140,12 +140,14 @@ def test_blob_put_get_and_signed_links():
     assert bucket.signed_upload_url.call_args.kwargs["size"] == 1024
 
 
-def test_blob_put_reads_a_local_file(tmp_path):
+def test_blob_put_streams_a_local_file_rather_than_reading_it(tmp_path):
+    """The client streams a Path in chunks; reading it first held a whole
+    recording in memory (2026-12 audit)."""
     source = tmp_path / "deck.pptx"
     source.write_bytes(b"PK\x03\x04")
     bucket = fake_bucket()
     blob_store(bucket).put("k/deck.pptx", source)
-    assert bucket.put.call_args.args[1] == b"PK\x03\x04"
+    assert bucket.put.call_args.args[1] == source
 
 
 def test_blob_download_writes_a_temporary_file_and_removes_it():

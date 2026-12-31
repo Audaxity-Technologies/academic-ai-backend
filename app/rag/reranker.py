@@ -11,6 +11,26 @@ MODEL_NAME = "BAAI/bge-reranker-base"
 ENABLE_RERANKER = os.getenv("ENABLE_RERANKER", "true").lower() == "true"
 
 
+def _installed() -> bool:
+    from importlib.util import find_spec
+
+    try:
+        return find_spec("sentence_transformers") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def reranker_enabled() -> bool:
+    """On, and possible here.
+
+    The cross-encoder lives in the "ai" dependency group. An API host without it
+    (the free Render deployment) used to reach `get_reranker()` on every search
+    and study-companion answer and fail with ImportError; there the hybrid search
+    order is kept instead, which is what the setting off already did.
+    """
+    return ENABLE_RERANKER and _installed()
+
+
 @lru_cache(maxsize=1)
 def get_reranker() -> CrossEncoder:
     from sentence_transformers import CrossEncoder
@@ -33,7 +53,7 @@ def rerank(
     if not chunks:
         return []
 
-    if not ENABLE_RERANKER:
+    if not reranker_enabled():
         # Skip reranking, return chunks with dummy scores
         return [
             {
@@ -103,9 +123,9 @@ def rerank_if_ready(query: str, chunks, top_k: int = 3):
     """
     if not chunks:
         return []
-    if ENABLE_RERANKER and get_reranker.cache_info().currsize:
+    if reranker_enabled() and get_reranker.cache_info().currsize:
         return rerank(query, chunks, top_k=top_k)
-    if ENABLE_RERANKER:
+    if reranker_enabled():
         _warm_in_background()
     return [{"chunk": chunk, "score": 1.0 / (index + 1)}
             for index, chunk in enumerate(chunks[:top_k])]

@@ -118,6 +118,10 @@ class Settings(BaseSettings):
     # policy says to keep it.
     RETENTION_RECORDING_DAYS: int = Field(default=90, ge=0, le=3650)
     RETENTION_DEBUG_DAYS: int = Field(default=90, ge=0, le=3650)
+    # How many proxies stand in front of the API and append to X-Forwarded-For.
+    # Per-address sign-in limits read the entry that many places from the right,
+    # the one a proxy wrote rather than the client (app/core/client_address.py).
+    TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=5)
 
     # Where lecture audio, syllabi and generated documents are kept
     # (app/services/storage.py).

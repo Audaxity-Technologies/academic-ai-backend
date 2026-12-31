@@ -37,7 +37,7 @@ class AuthService:
             )
 
         user = User(
-            email=request.email,
+            email=request.email.strip().lower(),
             password_hash=hash_password(request.password),
             full_name=request.full_name,
             role=request.role,

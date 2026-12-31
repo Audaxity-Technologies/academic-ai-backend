@@ -77,6 +77,19 @@ def attach_course(db, context, course_id: UUID, group_id: UUID | None) -> Course
         # as not found rather than confirming the course exists elsewhere.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Course not found")
 
+    # An independent course belongs to its teacher. Adopting it is allowed only when
+    # that teacher has joined this institution: without the check, anyone could
+    # register, create an institution, and claim a course whose id they had seen —
+    # reading its published notes and locking its students out, since enrolment then
+    # requires membership of the new institution. Found by the 2026-12 audit.
+    if course.institution_id is None and db.scalar(
+            select(InstitutionMembership.id).where(
+                InstitutionMembership.institution_id == context.institution_id,
+                InstitutionMembership.user_id == course.teacher_id,
+                InstitutionMembership.status == MEMBERSHIP_ACTIVE)) is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Course not found")
+
     # A course code is unique inside an institution. Two independent courses
     # may share one — that is now allowed — so adopting the second of them has
     # to be refused in words rather than as a database error.

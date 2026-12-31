@@ -48,7 +48,11 @@ def test_teacher_to_student_workflow_in_rolled_back_transaction(monkeypatch, tmp
         finally:
             if claim_key is not None:
                 release(claim_key)
-    monkeypatch.setattr(processing, "run_lecture_processing", process_here)
+    # Jobs run in this process (no Redis), through the name job_queue imports
+    # when it dispatches one.
+    from app.services import job_queue
+    monkeypatch.setattr(job_queue, "lecture_queue", lambda: None)
+    monkeypatch.setattr(lecture_processing, "run_lecture_processing", process_here)
     vector = [1.0] + [0.0] * 383
     monkeypatch.setattr(indexer, "embed_documents", lambda texts: [vector for _ in texts])
     monkeypatch.setattr(retriever, "embed_query", lambda text: vector)
@@ -75,8 +79,19 @@ def test_teacher_to_student_workflow_in_rolled_back_transaction(monkeypatch, tmp
             assert created.status_code == 201, created.text
             course_id = created.json()["id"]
             assert client.get(f"/api/v1/courses/{course_id}", headers=student).status_code == 403
-            assert client.post(f"/api/v1/courses/{course_id}/students", headers=teacher, json={"email": student_email}).status_code == 200
+            # Adding a student sends an invitation; the student accepts it.
+            invited = client.post(f"/api/v1/courses/{course_id}/students", headers=teacher,
+                                  json={"email": student_email})
+            assert invited.status_code == 202, invited.text
+            waiting = client.get("/api/v1/student/invitations", headers=student).json()
+            assert [item["course_id"] for item in waiting] == [course_id]
+            accepted = client.post(f"/api/v1/student/invitations/{waiting[0]['id']}/accept",
+                                   headers=student)
+            assert accepted.status_code == 200, accepted.text
             assert client.get("/api/v1/courses/", headers=student).json()[0]["id"] == course_id
+            # The class is told it is recorded before any lecture is taken in.
+            told = client.post(f"/api/v1/courses/{course_id}/recording-notice", headers=teacher)
+            assert told.status_code == 201, told.text
             result = client.post("/api/v1/lectures/transcript", headers=teacher, json={"course_id": course_id, "title": "Atomicity", "transcript": "A transaction succeeds as one unit or all operations roll back."})
             assert result.status_code == 202, result.text
             lecture_id = result.json()["lecture_id"]

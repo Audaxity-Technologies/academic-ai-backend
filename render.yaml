@@ -113,6 +113,24 @@ services:
       # request as http and builds http:// links in password-reset mail.
       - key: FORWARDED_ALLOW_IPS
         value: "*"
+      # ...but "*" also makes the client address the left-most X-Forwarded-For
+      # entry, which the caller writes. Sign-in limits read the one Render's
+      # proxy appended instead.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      # No public route map on the internet. Render also sets RENDER, which turns
+      # the docs off by itself; stated here so nobody has to know that.
+      - key: PUBLIC_API_DOCS
+        value: "0"
+
+      # No local model server to fall back to on this host, and a ceiling on every
+      # model call. Larger syllabus-alignment windows would cut its AI calls by
+      # about 3x but change what it finds; that waits for the alignment eval
+      # (docs/COST_REVIEW.md).
+      - key: LLM_LOCAL_FALLBACK
+        value: "0"
+      - key: LLM_REQUEST_TIMEOUT
+        value: "180"
 
       # The tutor, note generation and, through Groq, lecture transcription. Absent,
       # those features report themselves unavailable rather than failing oddly.
