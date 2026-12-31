@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # Per-address sign-in limits read the entry that many places from the right,
     # the one a proxy wrote rather than the client (app/core/client_address.py).
     TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=5)
+    # Product analytics (app/services/product_analytics.py). Off records nothing.
+    ANALYTICS_ENABLED: bool = True
+    ANALYTICS_RETENTION_DAYS: int = Field(default=180, ge=1, le=3650)
 
     # Where lecture audio, syllabi and generated documents are kept
     # (app/services/storage.py).

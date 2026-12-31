@@ -11,6 +11,7 @@ from app.api.v1.notes.router import router as notes_router
 from app.api.v1.auth.router import router as auth_router
 from app.api.v1.search.router import router as search_router
 from app.api.v1.analytics.router import router as analytics_router
+from app.api.v1.product_analytics import router as product_analytics_router
 from app.api.v1.notifications.router import router as notifications_router
 from app.api.v1.syllabus.router import router as syllabus_router
 from app.api.v1.conversations.router import router as conversations_router
@@ -77,6 +78,7 @@ api_router.include_router(lecture_voice_router, **gated("lecture_voice"))
 api_router.include_router(notes_router)
 api_router.include_router(search_router)
 api_router.include_router(analytics_router)
+api_router.include_router(product_analytics_router)
 api_router.include_router(notifications_router)
 api_router.include_router(auth_router)
 api_router.include_router(tutor_live_router)

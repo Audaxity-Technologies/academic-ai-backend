@@ -40,10 +40,17 @@ def main() -> int:
     db = SessionLocal()
     try:
         report = purge_expired_media(db, dry_run=args.dry_run)
+        # Product analytics past their retention window go with the media.
+        events_removed = 0
+        if not args.dry_run:
+            from app.services.product_analytics import purge_old_events
+            events_removed = purge_old_events(db)
     finally:
         db.close()
 
     print(("Would remove: " if args.dry_run else "Removed: ") + report.summary())
+    if events_removed:
+        print(f"Old product events removed: {events_removed}")
     if report.lectures_touched:
         print(f"Lectures affected: {len(report.lectures_touched)}")
     return 0

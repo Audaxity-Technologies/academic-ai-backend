@@ -103,3 +103,4 @@ __all__ = [
     "AcademicGroup",
     "InstitutionRoleAssignment",
 ]
+from app.models.product_event import ProductEvent
